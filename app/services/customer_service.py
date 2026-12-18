@@ -80,7 +80,7 @@ def query_customers(conn, user, f):
     if f.get("source"):
         where.append("c.customer_source_type = ?"); params.append(f["source"])
     if f.get("data_source"):
-        where.append("c.data_source = ?"); params.append(f["data_source"])
+        where.append("c.data_source LIKE ?"); params.append("%" + str(f["data_source"]) + "%")
     grades = f.get("grades")
     if grades:
         if isinstance(grades, str):

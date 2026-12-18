@@ -208,7 +208,7 @@
     el.innerHTML =
       '<div class="toolbar">' +
         '<div class="searchbox"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>' +
-        '<input id="custSearch" placeholder="全库关键词模糊搜索：联系人 / 客户单位 / 数据源 / 地址 / 电话 / 沟通内容" value="' + esc(f.keyword) + '"></div>' +
+        '<input id="custSearch" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="全库关键词模糊搜索：联系人 / 客户单位 / 数据源 / 地址 / 电话 / 沟通内容" value="' + esc(f.keyword) + '"></div>' +
         '<button class="btn" onclick="App.newCustomer()">＋ 新增客户</button>' +
         '<button class="btn ghost" onclick="App.nav(\'import\')">导入</button>' +
         '<button class="btn ghost" onclick="App.nav(\'import\')">导出</button>' +

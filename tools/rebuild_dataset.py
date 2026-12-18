@@ -111,11 +111,8 @@ _DATE_RUN = re.compile(r"\d+")
 def _date_positions(s):
     pos = []
     for m in _DATE_RUN.finditer(s):
-        run = m.group()
-        if len(run) == 4:
-            mm, dd = int(run[:2]), int(run[2:])
-            if 1 <= mm <= 12 and 1 <= dd <= 31:
-                pos.append(m.start())
+        if _is_date_run(s, m):
+            pos.append(m.start())
     for m in re.finditer(r"\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}", s):
         pos.append(m.start())
     return sorted(set(pos))
@@ -148,6 +145,22 @@ def split_note(text):
     return out
 
 
+def _is_date_run(s, m):
+    run = m.group()
+    if len(run) != 4:
+        return None
+    mm, dd = int(run[:2]), int(run[2:])
+    if not (1 <= mm <= 12 and 1 <= dd <= 31):
+        return None
+    rest = s[m.end():]
+    # 排除固定电话区号+号码，如 0530-5198226 / 0531 88362822
+    if re.match(r"\s*[-－]\s*\d{6,}", rest):
+        return None
+    if re.match(r"\s+\d{7,9}(?!\d)", rest):
+        return None
+    return "2026-%02d-%02d" % (mm, dd)
+
+
 def parse_date(s):
     s = S(s)
     m = re.search(r"(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})", s)
@@ -160,11 +173,10 @@ def parse_date(s):
         mm, dd = int(m.group(1)), int(m.group(2))
         if 1 <= mm <= 12 and 1 <= dd <= 31:
             return "2026-%02d-%02d" % (mm, dd), "月日(按2026)"
-    for run in re.findall(r"\d+", s):
-        if len(run) == 4:
-            mm, dd = int(run[:2]), int(run[2:])
-            if 1 <= mm <= 12 and 1 <= dd <= 31:
-                return "2026-%02d-%02d" % (mm, dd), "MMDD(按2026)"
+    for m in re.finditer(r"\d+", s):
+        d = _is_date_run(s, m)
+        if d:
+            return d, "MMDD(按2026)"
     return None, "未识别日期"
 
 

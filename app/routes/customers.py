@@ -22,11 +22,11 @@ def _clean_grade(g, default="C"):
 
 @router.get("/customers")
 def list_customers(keyword: str = "", province: str = "", city: str = "", source: str = "",
-                   grades: str = "", date_from: str = "", date_to: str = "",
+                   data_source: str = "", grades: str = "", date_from: str = "", date_to: str = "",
                    comm_min: str = "", comm_max: str = "", sort: str = "grade",
                    page: int = 1, size: int = 20, user=Depends(get_current_user)):
     size = min(max(1, size), 200)
-    f = dict(keyword=keyword, province=province, city=city, source=source, grades=grades,
+    f = dict(keyword=keyword, province=province, city=city, source=source, data_source=data_source, grades=grades,
              date_from=date_from, date_to=date_to, comm_min=comm_min, comm_max=comm_max, sort=sort,
              page=page, size=size)
     with db() as conn:
@@ -42,7 +42,14 @@ def customers_meta(user=Depends(get_current_user)):
         provs = [r[0] for r in conn.execute(f"SELECT DISTINCT province FROM customers c {scope} {'AND' if scope else 'WHERE'} province IS NOT NULL AND province<>'' ORDER BY province", args)]
         cities = [r[0] for r in conn.execute(f"SELECT DISTINCT city FROM customers c {scope} {'AND' if scope else 'WHERE'} city IS NOT NULL AND city<>'' ORDER BY city", args)]
         sources = [r[0] for r in conn.execute(f"SELECT DISTINCT customer_source_type FROM customers c {scope} {'AND' if scope else 'WHERE'} customer_source_type IS NOT NULL AND customer_source_type<>'' ORDER BY customer_source_type", args)]
-        data_sources = [r[0] for r in conn.execute(f"SELECT DISTINCT data_source FROM customers c {scope} {'AND' if scope else 'WHERE'} data_source IS NOT NULL AND data_source<>'' ORDER BY data_source", args)]
+        _raw_ds = [r[0] for r in conn.execute(f"SELECT data_source FROM customers c {scope} {'AND' if scope else 'WHERE'} data_source IS NOT NULL AND data_source<>''", args)]
+        _ds = set()
+        for _v in _raw_ds:
+            for _part in str(_v).split(" / "):
+                _p = _part.strip()
+                if _p:
+                    _ds.add(_p)
+        data_sources = sorted(_ds)
         grades = {r[0]: r[1] for r in conn.execute(f"SELECT grade,COUNT(*) FROM customers c {scope} {'AND' if scope else 'WHERE'} status='active' GROUP BY grade", args)}
     return {"provinces": provs, "cities": cities, "sources": sources, "data_sources": data_sources, "grades": grades}
 
