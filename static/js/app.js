@@ -756,19 +756,40 @@
   function tabBtn(k, label, cur) { return '<button class="tab ' + (cur === k ? 'on' : '') + '" onclick="App.adminTab(\'' + k + '\')">' + label + '</button>'; }
   function adminTab(t) { state.adminTab = t; renderAdmin(); }
 
+  function editAdminField(uid, field, el) {
+    var old = el.textContent;
+    var inp = document.createElement('input'); inp.type = 'text'; inp.value = (old === '未设置' ? '' : old); inp.className = 'inline-input';
+    el.replaceWith(inp); inp.focus(); inp.select();
+    var done = false;
+    function finish(cancel) {
+      if (done) return; done = true;
+      var val = inp.value.trim();
+      if (cancel || val === old) { adminUsers(); return; }
+      if (!val) { toast('不能为空', 'err'); adminUsers(); return; }
+      var body = {}; body[field] = val;
+      api('/api/admin/users/' + uid, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        .then(function () { toast('已保存'); adminUsers(); })
+        .catch(function (e) { toast(e.message, 'err'); adminUsers(); });
+    }
+    inp.addEventListener('blur', function () { finish(false); });
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } else if (e.key === 'Escape') { finish(true); } });
+  }
+
   async function adminUsers() {
     var body = $('#adminBody'); var d;
     try { d = await api('/api/admin/users'); } catch (e) { body.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
     var rows = d.items.map(function (u) {
       var role = u.role === 'admin' ? '<span class="pill" style="background:#eaf0fe;color:#2463eb">管理员</span>' : '<span class="pill">销售</span>';
       var st = u.status === 'active' ? '<span class="gpill" style="color:#12b76a;background:#eafaf3;border-color:#12b76a33">正常</span>' : '<span class="pill" style="background:#fdecec;color:#e5484d">已禁用</span>';
-      return '<tr><td class="cname">' + esc(u.username) + '</td><td>' + esc(u.display_name) + '</td><td>' + role + '</td><td>' + st + '</td><td>' + u.customer_count + '</td><td class="mini">' + esc(dt(u.last_login)) + '</td>' +
+      var unameCell = '<span class="editable" title="点击修改用户名" onclick="App.editAdminField(' + u.user_id + ',\'username\',this)">' + esc(u.username) + '</span>';
+      var pwdCell = '<span class="editable" title="点击修改密码" onclick="App.editAdminField(' + u.user_id + ',\'password\',this)">' + (u.password_plain ? esc(u.password_plain) : '<span class="muted">未设置</span>') + '</span>';
+      return '<tr><td class="cname">' + unameCell + '</td><td>' + pwdCell + '</td><td>' + esc(u.display_name) + '</td><td>' + role + '</td><td>' + st + '</td><td>' + u.customer_count + '</td><td class="mini">' + esc(dt(u.last_login)) + '</td>' +
         '<td><div class="rowact"><button class="btn ghost sm" onclick="App.editUser(' + u.user_id + ')">编辑</button><button class="btn ghost sm" onclick="App.resetPwd(' + u.user_id + ')">重置密码</button>' +
         '<button class="btn ' + (u.status === 'active' ? 'danger' : 'green') + ' sm" onclick="App.toggleUser(' + u.user_id + ',' + (u.status === 'active') + ')">' + (u.status === 'active' ? '禁用' : '启用') + '</button>' +
         '<button class="btn danger sm" onclick="App.delUser(' + u.user_id + ')">删除</button></div></td></tr>';
     }).join('');
     body.innerHTML = '<div class="card"><div class="card-h"><b>用户账号</b><span class="sub">共 ' + d.items.length + ' 个</span><button class="btn sm" onclick="App.addUser()">＋ 新增用户</button></div>' +
-      '<div class="card-b" style="padding:0"><div class="table-wrap"><table class="table"><thead><tr><th>用户名</th><th>显示名</th><th>角色</th><th>状态</th><th>客户数</th><th>最近登录</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div></div></div>';
+      '<div class="card-b" style="padding:0"><div class="table-wrap"><table class="table"><thead><tr><th>用户名</th><th>密码</th><th>显示名</th><th>角色</th><th>状态</th><th>客户数</th><th>最近登录</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div></div></div>';
   }
   function addUser() {
     openModal('<div class="modal-h"><div><b>新增用户</b></div><button class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
@@ -942,7 +963,7 @@
     uploadAttach: uploadAttach, deleteAttach: deleteAttach, exportComms: exportComms, exportCustomerComms: exportCustomerComms,
     pickRuleGrade: pickRuleGrade, toggleRule: toggleRule, saveRules: saveRules,
     onFilePick: onFilePick, doImport: doImport, doExport: doExport, pickExp: pickExp, deleteBatch: deleteBatch,
-    adminTab: adminTab, addUser: addUser, saveUser: saveUser, editUser: editUser, updateUser: updateUser, resetPwd: resetPwd, toggleUser: toggleUser, delUser: delUser, deleteBatch2: deleteBatch2,
+    adminTab: adminTab, editAdminField: editAdminField, addUser: addUser, saveUser: saveUser, editUser: editUser, updateUser: updateUser, resetPwd: resetPwd, toggleUser: toggleUser, delUser: delUser, deleteBatch2: deleteBatch2,
     closeModal: closeModal, createBackup: createBackup, deleteBackup: deleteBackup
   };
 

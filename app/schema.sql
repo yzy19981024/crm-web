@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS users (
     user_id       INTEGER PRIMARY KEY AUTOINCREMENT,
     username      TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
+    password_plain TEXT,
     display_name  TEXT,
     role          TEXT NOT NULL DEFAULT 'sales' CHECK (role IN ('admin','sales')),
     status        TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','disabled')),

@@ -12,7 +12,7 @@ router = APIRouter(prefix="/api/admin", tags=["admin"])
 def list_users(user=Depends(require_admin)):
     with db() as conn:
         rows = [dict(r) for r in conn.execute(
-            "SELECT user_id,username,display_name,role,status,created_at,last_login FROM users ORDER BY user_id").fetchall()]
+            "SELECT user_id,username,display_name,password_plain,role,status,created_at,last_login FROM users ORDER BY user_id").fetchall()]
         counts = {r[0]: r[1] for r in conn.execute("SELECT owner_user_id,COUNT(*) FROM customers WHERE status='active' GROUP BY owner_user_id").fetchall()}
     for r in rows:
         r["customer_count"] = counts.get(r["user_id"], 0)
@@ -28,8 +28,8 @@ def create_user(data: dict, user=Depends(require_admin)):
     with db() as conn:
         if conn.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
             raise HTTPException(status_code=400, detail="用户名已存在")
-        cur = conn.execute("INSERT INTO users(username,password_hash,display_name,role) VALUES(?,?,?,?)",
-                           (username, hash_password(password), data.get("display_name") or username,
+        cur = conn.execute("INSERT INTO users(username,password_hash,password_plain,display_name,role) VALUES(?,?,?,?,?)",
+                           (username, hash_password(password), password, data.get("display_name") or username,
                             data.get("role") if data.get("role") in ("admin", "sales") else "sales"))
         log_action(conn, user["user_id"], "新增用户", "users", cur.lastrowid, username)
     return {"ok": True}
@@ -42,6 +42,13 @@ def update_user(uid: int, data: dict, user=Depends(require_admin)):
         if not row:
             raise HTTPException(status_code=404, detail="用户不存在")
         fields, vals = [], []
+        if data.get("username") is not None:
+            un = str(data["username"]).strip()
+            if len(un) < 2:
+                raise HTTPException(status_code=400, detail="用户名至少2位")
+            if un != row["username"] and conn.execute("SELECT 1 FROM users WHERE username=?", (un,)).fetchone():
+                raise HTTPException(status_code=400, detail="用户名已存在")
+            fields.append("username=?"); vals.append(un)
         if data.get("display_name"):
             fields.append("display_name=?"); vals.append(data["display_name"])
         if data.get("role") in ("admin", "sales"):
@@ -52,6 +59,7 @@ def update_user(uid: int, data: dict, user=Depends(require_admin)):
             if len(data["password"]) < 6:
                 raise HTTPException(status_code=400, detail="密码至少6位")
             fields.append("password_hash=?"); vals.append(hash_password(data["password"]))
+            fields.append("password_plain=?"); vals.append(data["password"])
         if fields:
             conn.execute(f"UPDATE users SET {','.join(fields)} WHERE user_id=?", vals + [uid])
             log_action(conn, user["user_id"], "修改用户", "users", uid, str(list(data.keys())))

@@ -54,8 +54,8 @@ def register(data: RegisterIn, resp: Response):
         if conn.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
             raise HTTPException(status_code=400, detail="用户名已存在")
         cur = conn.execute(
-            "INSERT INTO users(username,password_hash,display_name,role) VALUES(?,?,?, 'sales')",
-            (username, hash_password(data.password), data.display_name.strip() or username),
+            "INSERT INTO users(username,password_hash,password_plain,display_name,role) VALUES(?,?,?,?, 'sales')",
+            (username, hash_password(data.password), data.password, data.display_name.strip() or username),
         )
         uid = cur.lastrowid
         _issue_cookie(resp, conn, uid)

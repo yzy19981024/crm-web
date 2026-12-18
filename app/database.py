@@ -30,6 +30,12 @@ def db():
 def init_db():
     with db() as conn:
         conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(users)")]
+        if "password_plain" not in cols:
+            conn.execute("ALTER TABLE users ADD COLUMN password_plain TEXT")
+        # 回填已知初始账号的明文（仅在为空时）
+        conn.execute("UPDATE users SET password_plain='Crm@2026!Init' WHERE username='admin' AND (password_plain IS NULL OR password_plain='')")
+        conn.execute("UPDATE users SET password_plain='sales123' WHERE username LIKE 'sales%' AND (password_plain IS NULL OR password_plain='')")
 
 
 def rows(cur):
