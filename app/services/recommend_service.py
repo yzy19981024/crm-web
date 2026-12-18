@@ -40,7 +40,7 @@ def _build(user, rules, today):
     placeholders = ",".join(["?"] * len(grades))
     params = [today] + list(grades)
     sql = f"""
-        SELECT customer_id, customer_name, province, city, grade, phone_raw, phone_normalized,
+        SELECT customer_id, customer_name, customer_unit, data_source, communication_count, province, city, grade, phone_raw, phone_normalized,
                last_communication_date,
                CAST(julianday(?) - julianday(last_communication_date) AS INTEGER) AS gap_days
         FROM customers
