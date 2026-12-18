@@ -177,7 +177,7 @@
     if (key === 'data_source') return '<span class="mini">' + esc(r.data_source || '—') + '</span>';
     if (key === 'region') return '<span class="mini">' + esc((r.province || '—') + ' · ' + (r.city || '未填')) + '</span>';
     if (key === 'phone') return '<span class="mini">' + esc(r.phone_raw || '—') + '</span>';
-    if (key === 'grade') return gp(r.grade);
+    if (key === 'grade') return '<button class="gpill-btn" title="点击修改分级" onclick="App.editGrade(\'' + r.customer_id + '\', this, \'' + (r.grade || 'C') + '\')">' + gp(r.grade) + '</button>';
     if (key === 'comm') return '<span class="pill">' + r.communication_count + ' 次</span>';
     if (key === 'last') return '<span class="mini">' + (r.last_communication_date ? esc(r.last_communication_date) : '<span class="date-missing">日期缺失</span>') + '</span>';
     return '';
@@ -416,7 +416,7 @@
         '<div class="tl-body"><div class="editable-comm" title="点击修改内容" onclick="App.editCommInline(\'' + m.communication_id + '\', this)">' + esc(m.content || '（空）') + '</div>' + (m.contact_result ? '<div class="mini muted" style="margin-top:4px">通话结果：' + esc(m.contact_result) + (m.next_follow_up_date ? ' · 下次跟进：' + esc(m.next_follow_up_date) : '') + '</div>' : '') + attChips(m) + '</div></div>';
     }).join('') || '<div class="empty">暂无沟通记录</div>';
     var pc = ((c.province || '') + ' ' + (c.city || '')).trim() || '—';
-    return '<div class="cust-panel-head"><div><b>' + esc(c.customer_name) + '</b> ' + gp(c.grade) + ' <span class="mini muted">' + esc(c.customer_unit || '') + '</span></div>' +
+    return '<div class="cust-panel-head"><div><b>' + esc(c.customer_name) + '</b> <button class="gpill-btn" title="点击修改分级" onclick="App.editGrade(\'' + c.customer_id + '\', this, \'' + (c.grade || 'C') + '\')">' + gp(c.grade) + '</button> <span class="mini muted">' + esc(c.customer_unit || '') + '</span></div>' +
       '<div class="rowact"><button class="btn ghost sm" onclick="App.editCustomer(\'' + c.customer_id + '\')">编辑资料</button>' +
       '<button class="btn ghost sm" onclick="App.exportCustomerComms(\'' + c.customer_id + '\')">导出沟通</button>' +
       '<button class="btn sm" onclick="App.openAddComm(\'' + c.customer_id + '\')">＋ 新增沟通</button>' +
@@ -477,6 +477,28 @@
     }
     inp.addEventListener('blur', function () { finish(false); });
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } else if (e.key === 'Escape') { finish(true); } });
+  }
+  function editGrade(id, el, cur) {
+    var sel = document.createElement('select'); sel.className = 'grade-select';
+    ['A', 'B', 'C', 'D'].forEach(function (gg) { var o = document.createElement('option'); o.value = gg; o.textContent = gg + ' 级'; if (gg === cur) o.selected = true; sel.appendChild(o); });
+    el.replaceWith(sel); sel.focus();
+    var done = false;
+    function finish() {
+      if (done) return; done = true;
+      var gg = sel.value;
+      if (gg === cur) { refreshAfterGrade(); return; }
+      api('/api/customers/' + encodeURIComponent(id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ grade: gg }) })
+        .then(function () { toast('分级已更新为 ' + gg + ' 级'); state.meta = null; refreshAfterGrade(); })
+        .catch(function (e) { toast(e.message, 'err'); refreshAfterGrade(); });
+    }
+    sel.addEventListener('change', finish);
+    sel.addEventListener('blur', function () { setTimeout(finish, 0); });
+    sel.addEventListener('keydown', function (e) { if (e.key === 'Escape') { done = true; refreshAfterGrade(); } });
+  }
+  function refreshAfterGrade() {
+    if ($('#recTable')) renderRecommend();
+    else if ($('#custTable')) loadCustomers();
+    else reloadCurrent();
   }
   async function toggleCustomer(id) {
     var row = $('#cdetail-' + id); if (!row) return;
@@ -904,7 +926,7 @@
     applyFilters: applyFilters, resetFilters: resetFilters, toggleGrade: toggleGrade, gotoPage: gotoPage,
     openCustomer: openCustomer, newCustomer: newCustomer, editCustomer: editCustomer, saveCustomer: saveCustomer, deleteCustomer: deleteCustomer,
     openAddComm: openAddComm, saveComm: saveComm, pickGrade: pickGrade, editComm: editComm, updateComm: updateComm, deleteComm: deleteComm,
-    toggleCustomer: toggleCustomer, reloadCurrent: reloadCurrent, toggleColPanel: toggleColPanel, setCol: setCol, resetCols: resetCols, editField: editField, editCommInline: editCommInline, editCommDate: editCommDate,
+    toggleCustomer: toggleCustomer, reloadCurrent: reloadCurrent, toggleColPanel: toggleColPanel, setCol: setCol, resetCols: resetCols, editField: editField, editCommInline: editCommInline, editCommDate: editCommDate, editGrade: editGrade,
     uploadAttach: uploadAttach, deleteAttach: deleteAttach, exportComms: exportComms, exportCustomerComms: exportCustomerComms,
     pickRuleGrade: pickRuleGrade, toggleRule: toggleRule, saveRules: saveRules,
     onFilePick: onFilePick, doImport: doImport, doExport: doExport, pickExp: pickExp, deleteBatch: deleteBatch,

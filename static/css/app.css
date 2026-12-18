@@ -325,3 +325,7 @@ img{max-width:100%}
 .table tbody tr.cust-row.alt td{background:#fafbfd}
 /* 沟通记录去掉斑马纹，与客户信息同底色 */
 .panel-tl .tl-item:nth-child(odd) .tl-body,.panel-tl .tl-item:nth-child(even) .tl-body{background:transparent;border-color:#d3dff1;box-shadow:none}
+/* 分级徽标可点击 */
+.gpill-btn{background:none;border:0;padding:0;cursor:pointer;line-height:0}
+.gpill-btn:hover .gpill{filter:brightness(.95);box-shadow:0 0 0 2px #e6efff}
+.grade-select{border:1px solid #b9cdfa;border-radius:20px;padding:2px 6px;font-size:10.5px;background:#fff;font-family:inherit;color:#2b3a52}
