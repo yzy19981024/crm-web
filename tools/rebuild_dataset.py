@@ -20,7 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); PROJECT = os.path.dirname(HER
 sys.path.insert(0, PROJECT)
 from app.security import hash_password  # noqa: E402
 
-F1 = "/Users/yzy/Desktop/2019-2024客户表_整理后.xlsx"
+F1 = "/Users/yzy/Desktop/2019-2024客户表_整理后(1).xlsx"
 F2 = "/Users/yzy/Desktop/甘肃派工记录_整理后 (1).xlsx"
 F3 = "/Users/yzy/Desktop/客户名单/山东1-204客户名单.xlsx"
 
@@ -325,7 +325,11 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", default=os.path.join(PROJECT, "data", "crm.db"))
     ap.add_argument("--xlsx", default="/Users/yzy/Documents/deepseek-harness/default-workspace/客户CRM_数据重建_2026-12-18.xlsx")
+    ap.add_argument("--f1", default=F1)
+    ap.add_argument("--f2", default=F2)
+    ap.add_argument("--f3", default=F3)
     a = ap.parse_args()
+    globals()["F1"] = a.f1; globals()["F2"] = a.f2; globals()["F3"] = a.f3
     rep = build(a.db, a.xlsx)
     print("=== 重建完成 ===")
     for k, v in rep.items():

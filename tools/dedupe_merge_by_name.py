@@ -21,6 +21,17 @@ def norm(x):
     return re.sub(r"\s+", "", str(x or "")).lower()
 
 
+def content_key(x):
+    # 仅当开头四位是合法 MMDD 日期时才去掉，避免误删型号(如 7200)
+    t = norm(x)
+    m = re.match(r"^(\d{2})(\d{2})", t)
+    if m:
+        mm, dd = int(m.group(1)), int(m.group(2))
+        if 1 <= mm <= 12 and 1 <= dd <= 31:
+            t = t[4:]
+    return t
+
+
 def split_multi(v):
     if v is None:
         return []
@@ -70,6 +81,28 @@ def dedupe_all_comms(con):
                 con.execute("UPDATE communication_attachments SET communication_id=? WHERE communication_id=?", (keeper, m["communication_id"]))
                 con.execute("DELETE FROM communications WHERE communication_id=?", (m["communication_id"],))
                 removed += 1; changed = True
+        # 智能去重：同内容(去日期前缀)时，若有一条带日期、其它不带日期，则删除不带日期的
+        comms2 = [dict(r) for r in con.execute(
+            "SELECT communication_id, content, communication_date FROM communications WHERE customer_id=? ORDER BY communication_id", (cid,)).fetchall()]
+        byk = {}
+        for m in comms2:
+            byk.setdefault(content_key(m["content"]), []).append(m)
+        for k, lst in byk.items():
+            if len(lst) > 1:
+                dated = [x for x in lst if x["communication_date"]]
+                undated = [x for x in lst if not x["communication_date"]]
+                if dated and undated:
+                    keeper = dated[0]["communication_id"]
+                    for x in undated:
+                        con.execute("UPDATE communication_attachments SET communication_id=? WHERE communication_id=?", (keeper, x["communication_id"]))
+                        con.execute("DELETE FROM communications WHERE communication_id=?", (x["communication_id"],))
+                        removed += 1; changed = True
+                elif not dated and len(lst) > 1:
+                    keeper = lst[0]["communication_id"]
+                    for x in lst[1:]:
+                        con.execute("UPDATE communication_attachments SET communication_id=? WHERE communication_id=?", (keeper, x["communication_id"]))
+                        con.execute("DELETE FROM communications WHERE communication_id=?", (x["communication_id"],))
+                        removed += 1; changed = True
         if changed:
             renumber(con, cid)
             cnt = con.execute("SELECT COUNT(*) FROM communications WHERE customer_id=?", (cid,)).fetchone()[0]
