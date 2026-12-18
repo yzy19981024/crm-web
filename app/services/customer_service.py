@@ -63,14 +63,16 @@ def query_customers(conn, user, f):
 
     kw = (f.get("keyword") or "").strip()
     if kw:
-        like = f"%{kw}%"
-        where.append(
-            "(c.customer_name LIKE ? OR c.customer_unit LIKE ? OR c.data_source LIKE ? OR c.address LIKE ? "
-            "OR c.contact_name LIKE ? OR c.phone_raw LIKE ? OR c.instrument_models LIKE ? "
-            "OR c.product_families LIKE ? "
-            "OR EXISTS(SELECT 1 FROM communications m WHERE m.customer_id=c.customer_id AND m.content LIKE ?))"
-        )
-        params += [like] * 9
+        # 支持空格分隔的多关键词：每个词都必须在某个字段中命中（AND）
+        for term in [t for t in re.split(r"\s+", kw) if t]:
+            like = f"%{term}%"
+            where.append(
+                "(c.customer_name LIKE ? OR c.customer_id LIKE ? OR c.customer_unit LIKE ? OR c.data_source LIKE ? "
+                "OR c.address LIKE ? OR c.contact_name LIKE ? OR c.phone_raw LIKE ? OR c.instrument_models LIKE ? "
+                "OR c.product_families LIKE ? OR c.engineer LIKE ? "
+                "OR EXISTS(SELECT 1 FROM communications m WHERE m.customer_id=c.customer_id AND m.content LIKE ?))"
+            )
+            params += [like] * 11
     if f.get("province"):
         where.append("c.province = ?"); params.append(f["province"])
     if f.get("city"):
