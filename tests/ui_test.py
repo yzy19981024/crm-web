@@ -44,6 +44,12 @@ def main():
             page.evaluate(f"App.nav('{view}')")
             page.wait_for_timeout(1400)
             shot(page, name)
+        # 客户列表行内展开（验证展开面板）
+        page.evaluate("App.nav('customers')")
+        page.wait_for_timeout(1200)
+        page.evaluate("var b=document.querySelector('#view-customers .cname-btn'); if(b) b.click();")
+        page.wait_for_timeout(1300)
+        shot(page, "03b_customers_expanded")
         # 详情页（自动打开新增沟通弹窗）
         page.evaluate("App.openCustomer('C000005', true)")
         page.wait_for_timeout(1400)

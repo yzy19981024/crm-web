@@ -40,7 +40,9 @@ CREATE TABLE IF NOT EXISTS import_batches (
 
 CREATE TABLE IF NOT EXISTS customers (
     customer_id            TEXT PRIMARY KEY,
-    customer_name          TEXT NOT NULL,
+    customer_name          TEXT NOT NULL,          -- 客户名 = 联系人
+    customer_unit          TEXT,                   -- 客户单位（公司/单位）
+    data_source            TEXT,                   -- 数据源（原始表格名）
     province               TEXT,
     city                   TEXT,
     address                TEXT,
@@ -130,6 +132,8 @@ CREATE TABLE IF NOT EXISTS customer_contacts (
 );
 
 CREATE INDEX IF NOT EXISTS idx_cust_name    ON customers(customer_name);
+CREATE INDEX IF NOT EXISTS idx_cust_unit    ON customers(customer_unit);
+CREATE INDEX IF NOT EXISTS idx_data_source  ON customers(data_source);
 CREATE INDEX IF NOT EXISTS idx_cust_prov    ON customers(province);
 CREATE INDEX IF NOT EXISTS idx_cust_city    ON customers(city);
 CREATE INDEX IF NOT EXISTS idx_cust_grade   ON customers(grade);

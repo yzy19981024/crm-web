@@ -65,17 +65,20 @@ def query_customers(conn, user, f):
     if kw:
         like = f"%{kw}%"
         where.append(
-            "(c.customer_name LIKE ? OR c.address LIKE ? OR c.contact_name LIKE ? "
-            "OR c.phone_raw LIKE ? OR c.instrument_models LIKE ? OR c.product_families LIKE ? "
+            "(c.customer_name LIKE ? OR c.customer_unit LIKE ? OR c.data_source LIKE ? OR c.address LIKE ? "
+            "OR c.contact_name LIKE ? OR c.phone_raw LIKE ? OR c.instrument_models LIKE ? "
+            "OR c.product_families LIKE ? "
             "OR EXISTS(SELECT 1 FROM communications m WHERE m.customer_id=c.customer_id AND m.content LIKE ?))"
         )
-        params += [like] * 7
+        params += [like] * 9
     if f.get("province"):
         where.append("c.province = ?"); params.append(f["province"])
     if f.get("city"):
         where.append("c.city = ?"); params.append(f["city"])
     if f.get("source"):
         where.append("c.customer_source_type = ?"); params.append(f["source"])
+    if f.get("data_source"):
+        where.append("c.data_source = ?"); params.append(f["data_source"])
     grades = f.get("grades")
     if grades:
         if isinstance(grades, str):
@@ -110,7 +113,7 @@ def query_customers(conn, user, f):
     page = max(1, int(f.get("page") or 1))
     size = min(50000, max(1, int(f.get("size") or 20)))
     rows = [dict(r) for r in conn.execute(
-        f"""SELECT c.customer_id,c.customer_name,c.province,c.city,c.address,c.contact_name,
+        f"""SELECT c.customer_id,c.customer_name,c.customer_unit,c.data_source,c.province,c.city,c.address,c.contact_name,
                    c.phone_raw,c.phone_normalized,c.grade,c.status,c.customer_source_type,
                    c.instrument_models,c.product_families,c.engineer,c.communication_count,
                    c.last_communication_date,c.owner_user_id,c.created_at,c.updated_at,

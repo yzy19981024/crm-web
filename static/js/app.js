@@ -148,12 +148,13 @@
     var provOpts = '<option value="">全部省份</option>' + m.provinces.map(function (p) { return '<option ' + (f.province === p ? 'selected' : '') + '>' + esc(p) + '</option>'; }).join('');
     var cityOpts = '<option value="">全部城市</option>' + m.cities.map(function (p) { return '<option ' + (f.city === p ? 'selected' : '') + '>' + esc(p) + '</option>'; }).join('');
     var srcOpts = '<option value="">全部来源</option>' + m.sources.map(function (p) { return '<option ' + (f.source === p ? 'selected' : '') + '>' + esc(p) + '</option>'; }).join('');
+    var dsOpts = '<option value="">全部数据源</option>' + (m.data_sources || []).map(function (p) { return '<option ' + (f.data_source === p ? 'selected' : '') + '>' + esc(p) + '</option>'; }).join('');
     var gradeChips = ['A', 'B', 'C', 'D'].map(function (g) { return '<span class="chip ' + (f.grades.indexOf(g) >= 0 ? 'on' : '') + '" data-grade="' + g + '" onclick="App.toggleGrade(\'' + g + '\',this)">' + g + ' 级</span>'; }).join('');
 
     el.innerHTML =
       '<div class="toolbar">' +
         '<div class="searchbox"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>' +
-        '<input id="custSearch" placeholder="全库关键词模糊搜索：客户名称 / 地址 / 联系人 / 电话 / 沟通内容" value="' + esc(f.keyword) + '"></div>' +
+        '<input id="custSearch" placeholder="全库关键词模糊搜索：联系人 / 客户单位 / 数据源 / 地址 / 电话 / 沟通内容" value="' + esc(f.keyword) + '"></div>' +
         '<button class="btn" onclick="App.newCustomer()">＋ 新增客户</button>' +
         '<button class="btn ghost" onclick="App.nav(\'import\')">导入</button>' +
         '<button class="btn ghost" onclick="App.nav(\'import\')">导出</button>' +
@@ -166,6 +167,7 @@
         '<div class="fld"><label>沟通次数</label><div style="display:flex;align-items:center;gap:6px"><input type="number" id="fMin" value="' + esc(f.comm_min) + '" style="min-width:56px" onchange="App.applyFilters()"><span class="muted mini">~</span><input type="number" id="fMax" value="' + esc(f.comm_max) + '" style="min-width:56px" onchange="App.applyFilters()"></div></div>' +
         '<div class="fld"><label>客户质量分级</label><div class="chips">' + gradeChips + '</div></div>' +
         '<div class="fld"><label>来源</label><select id="fSource" onchange="App.applyFilters()">' + srcOpts + '</select></div>' +
+        '<div class="fld"><label>数据源</label><select id="fDataSource" onchange="App.applyFilters()">' + dsOpts + '</select></div>' +
         '<div class="fld"><label>排序</label><select id="fSort" onchange="App.applyFilters()"><option value="grade" ' + (f.sort === 'grade' ? 'selected' : '') + '>分级优先</option><option value="days" ' + (f.sort === 'days' ? 'selected' : '') + '>最近沟通</option><option value="comm" ' + (f.sort === 'comm' ? 'selected' : '') + '>沟通次数</option><option value="name" ' + (f.sort === 'name' ? 'selected' : '') + '>名称</option></select></div>' +
         '<button class="btn" onclick="App.applyFilters()">查询</button>' +
         '<button class="btn ghost" onclick="App.resetFilters()">重置</button>' +
@@ -189,22 +191,28 @@
     if (!d.items.length) { tbl.innerHTML = '<div class="empty">没有符合条件的客户</div>'; $('#custPager').innerHTML = ''; return; }
     var rows = d.items.map(function (r) {
       var pc = (r.province || '—') + ' · ' + (r.city || '未填');
-      return '<tr>' +
-        '<td><div class="cname"><button class="link" onclick="App.openCustomer(\'' + r.customer_id + '\')">' + esc(short(r.customer_name, 22)) + '</button></div><div class="mini muted">' + esc(r.customer_id) + (USER.role === 'admin' && r.owner_name ? ' · ' + esc(r.owner_name) : '') + '</div></td>' +
+      var last = r.last_communication_date ? esc(r.last_communication_date) : '<span class="date-missing">日期缺失</span>';
+      var owner = (USER.role === 'admin' && r.owner_name) ? ' · ' + esc(r.owner_name) : '';
+      return '<tr class="cust-row" id="crow-' + r.customer_id + '">' +
+        '<td><button class="link cname-btn" onclick="App.toggleCustomer(\'' + r.customer_id + '\')">' + esc(short(r.customer_name, 20)) + '</button>' +
+          '<div class="mini muted">' + esc(short(r.customer_unit || '', 26)) + '</div>' +
+          '<div class="mini muted">' + esc(r.customer_id) + owner + '</div></td>' +
+        '<td class="mini">' + esc(r.data_source || '—') + '</td>' +
         '<td class="mini">' + esc(pc) + '</td>' +
-        '<td class="mini">' + esc(short(r.contact_name, 8) || '—') + '</td>' +
         '<td class="mini">' + esc(r.phone_raw || '—') + '</td>' +
         '<td>' + gp(r.grade) + '</td>' +
         '<td><span class="pill">' + r.communication_count + ' 次</span></td>' +
-        '<td class="mini">' + (r.last_communication_date ? esc(r.last_communication_date) : '<span class="date-missing">日期缺失</span>') + '</td>' +
+        '<td class="mini">' + last + '</td>' +
         '<td><div class="rowact">' +
+          '<button class="btn soft sm" onclick="App.toggleCustomer(\'' + r.customer_id + '\')">展开/收起</button>' +
           '<button class="btn ghost sm" onclick="App.editCustomer(\'' + r.customer_id + '\')">编辑</button>' +
-          '<button class="btn soft sm" onclick="App.openCustomer(\'' + r.customer_id + '\',true)">加沟通</button>' +
           '<button class="btn danger sm" onclick="App.deleteCustomer(\'' + r.customer_id + '\')">删除</button>' +
-        '</div></td></tr>';
+        '</div></td></tr>' +
+        '<tr class="cust-detail hidden" id="cdetail-' + r.customer_id + '"><td colspan="8"><div class="cust-panel" id="cpanel-' + r.customer_id + '"><div class="empty">加载中…</div></div></td></tr>';
     }).join('');
-    tbl.innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>客户 / 编号</th><th>省市</th><th>联系人</th><th>联系电话</th><th>分级</th><th>沟通次数</th><th>最近沟通</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    tbl.innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>客户(联系人) / 单位</th><th>数据源</th><th>省市</th><th>联系电话</th><th>分级</th><th>沟通次数</th><th>最近沟通</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
     renderPager(d.total, d.page, d.size);
+    if (state.expandedId) { var eid = state.expandedId; state.expandedId = null; toggleCustomer(eid); }
   }
 
   function renderPager(total, page, size) {
@@ -224,6 +232,7 @@
     f.province = ($('#fProvince') || {}).value || '';
     f.city = ($('#fCity') || {}).value || '';
     f.source = ($('#fSource') || {}).value || '';
+    f.data_source = ($('#fDataSource') || {}).value || '';
     f.date_from = ($('#fFrom') || {}).value || '';
     f.date_to = ($('#fTo') || {}).value || '';
     f.comm_min = ($('#fMin') || {}).value || '';
@@ -233,7 +242,7 @@
     state.page = 1; loadCustomers();
   }
   function resetFilters() {
-    state.filters = { keyword: '', province: '', city: '', source: '', grades: [], date_from: '', date_to: '', comm_min: '', comm_max: '', sort: 'grade' };
+    state.filters = { keyword: '', province: '', city: '', source: '', data_source: '', grades: [], date_from: '', date_to: '', comm_min: '', comm_max: '', sort: 'grade' };
     state.page = 1; renderCustomers();
   }
   function toggleGrade(g, el) {
@@ -292,7 +301,9 @@
   function customerForm(c) {
     c = c || {};
     var opt = function (v, label, cur) { return '<option value="' + v + '" ' + ((cur || '') === v ? 'selected' : '') + '>' + label + '</option>'; };
-    return '<div class="mfld"><label>客户名称 *</label><input name="customer_name" value="' + esc(c.customer_name || '') + '"></div>' +
+    return '<div class="mfld"><label>客户名称(联系人) *</label><input name="customer_name" value="' + esc(c.customer_name || '') + '"></div>' +
+      '<div class="mfld"><label>客户单位</label><input name="customer_unit" value="' + esc(c.customer_unit || '') + '"></div>' +
+      '<div class="mfld"><label>数据源</label><input name="data_source" value="' + esc(c.data_source || '') + '"></div>' +
       '<div class="mfld"><label>客户分级</label><select name="grade">' + opt('A', 'A 级 · 高价值', c.grade) + opt('B', 'B 级 · 意向', c.grade) + opt('C', 'C 级 · 普通', c.grade) + opt('D', 'D 级 · 无效/暂停', c.grade) + '</select></div>' +
       '<div class="mfld"><label>省份</label><input name="province" value="' + esc(c.province || '') + '"></div>' +
       '<div class="mfld"><label>城市</label><input name="city" value="' + esc(c.city || '') + '"></div>' +
@@ -317,7 +328,7 @@
   async function saveCustomer(e, id) {
     e.preventDefault();
     var f = e.target, data = {};
-    ['customer_name', 'grade', 'province', 'city', 'address', 'contact_name', 'phone_raw', 'instrument_models', 'product_families'].forEach(function (k) {
+    ['customer_name', 'customer_unit', 'data_source', 'grade', 'province', 'city', 'address', 'contact_name', 'phone_raw', 'instrument_models', 'product_families'].forEach(function (k) {
       if (f[k]) data[k] = f[k].value;
     });
     if (!data.customer_name.trim()) return toast('客户名称必填', 'err');
@@ -325,14 +336,68 @@
       if (id) await api('/api/customers/' + encodeURIComponent(id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
       else await api('/api/customers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
       closeModal(); toast('已保存');
-      if (id) { if (!$('#view-detail').classList.contains('hidden')) openCustomer(id); else loadCustomers(); }
-      else { state.meta = null; nav('customers'); }
+      if (id) {
+        state.meta = null;
+        if (!$('#view-detail').classList.contains('hidden')) { openCustomer(id); }
+        else { var e = (state.expandedId === id) ? id : null; await loadCustomers(); if (e) { state.expandedId = null; toggleCustomer(e); } }
+      } else { state.meta = null; nav('customers'); }
     } catch (ex) { toast(ex.message, 'err'); }
   }
   async function deleteCustomer(id) {
     if (!confirm('确定删除该客户吗？删除后可在管理端恢复（软删除）。')) return;
     try { await api('/api/customers/' + encodeURIComponent(id), { method: 'DELETE' }); toast('已删除'); state.meta = null; nav('customers'); }
     catch (e) { toast(e.message, 'err'); }
+  }
+
+  /* ---------------- 列表内展开：客户信息 + 沟通记录 ---------------- */
+  function kvrow(k, v) { return '<div class="kv"><div class="k">' + k + '</div><div class="v">' + fmt(v) + '</div></div>'; }
+  function attChips(m) {
+    var atts = (m.attachments || []).map(function (a) { return '<a class="att-chip" href="/api/attachments/' + a.attachment_id + '">📎 ' + esc(short(a.filename, 18)) + '</a><button class="att-del" title="删除" onclick="App.deleteAttach(' + a.attachment_id + ')">×</button>'; }).join('');
+    return atts ? '<div class="att-list">' + atts + '</div>' : '';
+  }
+  function customerPanelHTML(c, comms) {
+    var tl = (comms || []).map(function (m) {
+      var ga = m.grade_after ? gp(m.grade_after) : '';
+      var miss = m.communication_date ? '' : '<span class="date-missing"> · 日期缺失（可补录）</span>';
+      return '<div class="tl-item"><div class="tl-top"><span class="tl-round">第 ' + m.round_number + ' 轮</span>' +
+        '<span class="tl-date">' + (m.communication_date ? esc(m.communication_date) : '日期缺失') + miss + '</span>' + ga +
+        '<span style="margin-left:auto;display:flex;gap:5px"><button class="btn ghost sm" onclick="App.uploadAttach(\'' + m.communication_id + '\')">附件</button>' +
+        '<button class="btn ghost sm" onclick="App.editComm(\'' + m.communication_id + '\')">编辑</button>' +
+        '<button class="btn danger sm" onclick="App.deleteComm(\'' + m.communication_id + '\')">删除</button></span></div>' +
+        '<div class="tl-body">' + esc(m.content || '（空）') + (m.contact_result ? '<div class="mini muted" style="margin-top:4px">通话结果：' + esc(m.contact_result) + (m.next_follow_up_date ? ' · 下次跟进：' + esc(m.next_follow_up_date) : '') + '</div>' : '') + attChips(m) + '</div></div>';
+    }).join('') || '<div class="empty">暂无沟通记录</div>';
+    var pc = ((c.province || '') + ' ' + (c.city || '')).trim() || '—';
+    return '<div class="cust-panel-head"><div><b>' + esc(c.customer_name) + '</b> ' + gp(c.grade) + ' <span class="mini muted">' + esc(c.customer_unit || '') + '</span></div>' +
+      '<div class="rowact"><button class="btn ghost sm" onclick="App.editCustomer(\'' + c.customer_id + '\')">编辑资料</button>' +
+      '<button class="btn ghost sm" onclick="App.exportCustomerComms(\'' + c.customer_id + '\')">导出沟通</button>' +
+      '<button class="btn sm" onclick="App.openAddComm(\'' + c.customer_id + '\')">＋ 新增沟通</button>' +
+      '<button class="btn danger sm" onclick="App.deleteCustomer(\'' + c.customer_id + '\')">删除</button></div></div>' +
+      '<div class="pgrid">' + kvrow('客户单位', c.customer_unit) + kvrow('数据源', c.data_source) + kvrow('省份/城市', pc) + kvrow('地址', c.address) +
+      kvrow('联系电话', c.phone_raw) + kvrow('仪器型号', c.instrument_models) + kvrow('产品族', c.product_families) +
+      kvrow('服务工程师', c.engineer) + kvrow('沟通次数', c.communication_count) + kvrow('最近沟通', c.last_communication_date) + '</div>' +
+      '<div class="panel-tl"><b>沟通记录（' + (comms || []).length + ' 轮）</b><div class="tl">' + tl + '</div></div>';
+  }
+  async function toggleCustomer(id) {
+    var row = $('#cdetail-' + id); if (!row) return;
+    if (row.classList.contains('hidden')) {
+      row.classList.remove('hidden');
+      var panel = $('#cpanel-' + id); panel.innerHTML = '<div class="empty">加载中…</div>';
+      try {
+        var d = await api('/api/customers/' + encodeURIComponent(id));
+        state.expandedId = id; state.currentId = id; state.currentCustomer = d.customer; window.__curComms = d.communications;
+        panel.innerHTML = customerPanelHTML(d.customer, d.communications);
+      } catch (e) { panel.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
+    } else {
+      row.classList.add('hidden'); if (state.expandedId === id) state.expandedId = null;
+    }
+  }
+  async function reloadCurrent() {
+    if (state.expandedId) {
+      var id = state.expandedId;
+      try { var d = await api('/api/customers/' + encodeURIComponent(id)); state.currentCustomer = d.customer; window.__curComms = d.communications; var p = $('#cpanel-' + id); if (p) p.innerHTML = customerPanelHTML(d.customer, d.communications); } catch (e) {}
+      return;
+    }
+    if (!$('#view-detail').classList.contains('hidden') && state.currentId) { openCustomer(state.currentId); }
   }
 
   function openAddComm(id) {
@@ -365,7 +430,7 @@
     try {
       var d = await api('/api/customers/' + encodeURIComponent(id) + '/communications', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
       if (f.files && f.files.files && f.files.files.length) { await uploadCommFiles(d.communication_id, f.files.files); }
-      closeModal(); toast('已保存沟通记录'); openCustomer(id);
+      closeModal(); toast('已保存沟通记录'); reloadCurrent();
     }
     catch (ex) { toast(ex.message, 'err'); }
   }
@@ -388,12 +453,12 @@
   async function updateComm(e, cid) {
     e.preventDefault(); var f = e.target;
     var data = { communication_date: f.communication_date.value, content: f.content.value, round_number: f.round_number.value, contact_result: f.contact_result.value, next_follow_up_date: f.next_follow_up_date.value };
-    try { await api('/api/communications/' + encodeURIComponent(cid), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }); closeModal(); toast('已保存'); openCustomer(state.currentCustomer.customer_id); }
+    try { await api('/api/communications/' + encodeURIComponent(cid), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }); closeModal(); toast('已保存'); reloadCurrent(); }
     catch (ex) { toast(ex.message, 'err'); }
   }
   async function deleteComm(cid) {
     if (!confirm('确定删除这条沟通记录？')) return;
-    try { await api('/api/communications/' + encodeURIComponent(cid), { method: 'DELETE' }); toast('已删除'); openCustomer(state.currentCustomer.customer_id); }
+    try { await api('/api/communications/' + encodeURIComponent(cid), { method: 'DELETE' }); toast('已删除'); reloadCurrent(); }
     catch (e) { toast(e.message, 'err'); }
   }
 
@@ -650,7 +715,7 @@
   }
   async function deleteAttach(aid) {
     if (!confirm('删除该附件？')) return;
-    try { await api('/api/attachments/' + aid, { method: 'DELETE' }); toast('附件已删除'); openCustomer(state.currentCustomer.customer_id); }
+    try { await api('/api/attachments/' + aid, { method: 'DELETE' }); toast('附件已删除'); reloadCurrent(); }
     catch (e) { toast(e.message, 'err'); }
   }
   function exportCustomerComms(cid) { window.location = '/api/customers/' + encodeURIComponent(cid) + '/communications/export'; toast('正在导出沟通记录…'); }
@@ -706,6 +771,7 @@
     applyFilters: applyFilters, resetFilters: resetFilters, toggleGrade: toggleGrade, gotoPage: gotoPage,
     openCustomer: openCustomer, newCustomer: newCustomer, editCustomer: editCustomer, saveCustomer: saveCustomer, deleteCustomer: deleteCustomer,
     openAddComm: openAddComm, saveComm: saveComm, pickGrade: pickGrade, editComm: editComm, updateComm: updateComm, deleteComm: deleteComm,
+    toggleCustomer: toggleCustomer, reloadCurrent: reloadCurrent,
     uploadAttach: uploadAttach, deleteAttach: deleteAttach, exportComms: exportComms, exportCustomerComms: exportCustomerComms,
     pickRuleGrade: pickRuleGrade, toggleRule: toggleRule, saveRules: saveRules,
     onFilePick: onFilePick, doImport: doImport, doExport: doExport, pickExp: pickExp, deleteBatch: deleteBatch,

@@ -42,8 +42,9 @@ def customers_meta(user=Depends(get_current_user)):
         provs = [r[0] for r in conn.execute(f"SELECT DISTINCT province FROM customers c {scope} {'AND' if scope else 'WHERE'} province IS NOT NULL AND province<>'' ORDER BY province", args)]
         cities = [r[0] for r in conn.execute(f"SELECT DISTINCT city FROM customers c {scope} {'AND' if scope else 'WHERE'} city IS NOT NULL AND city<>'' ORDER BY city", args)]
         sources = [r[0] for r in conn.execute(f"SELECT DISTINCT customer_source_type FROM customers c {scope} {'AND' if scope else 'WHERE'} customer_source_type IS NOT NULL AND customer_source_type<>'' ORDER BY customer_source_type", args)]
+        data_sources = [r[0] for r in conn.execute(f"SELECT DISTINCT data_source FROM customers c {scope} {'AND' if scope else 'WHERE'} data_source IS NOT NULL AND data_source<>'' ORDER BY data_source", args)]
         grades = {r[0]: r[1] for r in conn.execute(f"SELECT grade,COUNT(*) FROM customers c {scope} {'AND' if scope else 'WHERE'} status='active' GROUP BY grade", args)}
-    return {"provinces": provs, "cities": cities, "sources": sources, "grades": grades}
+    return {"provinces": provs, "cities": cities, "sources": sources, "data_sources": data_sources, "grades": grades}
 
 
 @router.get("/customers/{customer_id}")
@@ -75,11 +76,11 @@ def create_customer(data: dict, user=Depends(get_current_user)):
         cid = next_customer_id(conn)
         phone = (data.get("phone_raw") or "").strip()
         conn.execute(
-            """INSERT INTO customers(customer_id,customer_name,province,city,address,contact_name,phone_raw,
+            """INSERT INTO customers(customer_id,customer_name,customer_unit,data_source,province,city,address,contact_name,phone_raw,
                 phone_normalized,customer_source_type,source_types,instrument_models,product_families,engineer,
                 grade,grade_updated_at,status,owner_user_id,note)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now','localtime'),'active',?,?)""",
-            (cid, name, data.get("province"), data.get("city"), data.get("address"), data.get("contact_name"),
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now','localtime'),'active',?,?)""",
+            (cid, name, data.get("customer_unit"), data.get("data_source"), data.get("province"), data.get("city"), data.get("address"), data.get("contact_name"),
              phone, digits(phone), data.get("customer_source_type") or "手动创建", data.get("source_types"),
              data.get("instrument_models"), data.get("product_families"), data.get("engineer"),
              _clean_grade(data.get("grade")), owner, data.get("note")),
@@ -95,7 +96,7 @@ def update_customer(customer_id: str, data: dict, user=Depends(get_current_user)
         if not can_edit(cust, user):
             raise HTTPException(status_code=403, detail="无权修改该客户")
         fields, vals = [], []
-        for key in ["customer_name", "province", "city", "address", "contact_name", "phone_raw",
+        for key in ["customer_name", "customer_unit", "data_source", "province", "city", "address", "contact_name", "phone_raw",
                     "customer_source_type", "source_types", "instrument_models", "product_families",
                     "engineer", "note"]:
             if key in data:
