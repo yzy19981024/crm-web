@@ -45,7 +45,7 @@ def check(cond, msg):
 
 print("== 管理员 ==")
 admin = opener()
-c, d = call(admin, "/api/auth/login", "POST", {"username": "admin", "password": "admin123"})
+c, d = call(admin, "/api/auth/login", "POST", {"username": "admin", "password": "Crm@2026!Init"})
 check(c == 200 and d["user"]["role"] == "admin", "admin 登录")
 c, d = call(admin, "/api/dashboard")
 check(c == 200 and d["total_customers"] >= 1000, f"工作台总数={d.get('total_customers')}")

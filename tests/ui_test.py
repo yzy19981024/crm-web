@@ -14,7 +14,7 @@ def attach(page, tag):
     page.on("pageerror", lambda e: errors.append(f"[{tag}] pageerror: {e}"))
 
 
-def login(page, user="admin", pw="admin123"):
+def login(page, user="admin", pw="Crm@2026!Init"):
     page.goto(BASE + "/login", wait_until="networkidle")
     page.fill('#loginForm input[name="username"]', user)
     page.fill('#loginForm input[name="password"]', pw)
