@@ -128,11 +128,16 @@ def parse_date(s):
 # ---- 读取（一行一客户，不合并）----
 def collect_rows():
     rows_out = []
+    seen = set()   # 去除“完全相同的重复行”（如甘肃 Sheet2 复制了 Sheet1）
 
     def push(unit, contact, phone, address, prov, city, instr, prod, engr,
              src_cat, data_source, sheet, ridx, hdr, raw_row, remark_items):
         unit = S(unit); contact = S(contact); phone = S(phone); address = S(address)
         instr = S(instr); prod = S(prod); engr = S(engr)
+        _key = (src_cat, tuple(raw_row))
+        if _key in seen:
+            return
+        seen.add(_key)
         has_data = any([unit, contact, phone, address, instr, prod, engr]) or any(t for (t, c) in remark_items)
         if not has_data:
             return
