@@ -38,6 +38,15 @@ def split_multi(v):
     return [p.strip() for p in re.split(r"\s*/\s*|、|，|,|；|;|\n", str(v)) if p.strip()]
 
 
+def join_distinct(values):
+    seen = []
+    for v in values:
+        t = str(v).strip() if v is not None else ""
+        if t and t not in seen:
+            seen.append(t)
+    return " / ".join(seen) if seen else None
+
+
 def uniq_join(values):
     seen = []
     for v in values:
@@ -111,6 +120,37 @@ def dedupe_all_comms(con):
     return removed
 
 
+def merge_undated_all(con):
+    """把同一客户下“所有未标注日期的沟通”合并为一条（内容换行拼接，绝不丢字）。"""
+    removed = 0
+    cids = [r[0] for r in con.execute("SELECT DISTINCT customer_id FROM communications").fetchall()]
+    for cid in cids:
+        und = [dict(r) for r in con.execute(
+            """SELECT communication_id, content, original_note_full FROM communications
+               WHERE customer_id=? AND (communication_date IS NULL OR communication_date='')
+               ORDER BY round_number, communication_id""", (cid,)).fetchall()]
+        if len(und) <= 1:
+            continue
+        keeper = und[0]["communication_id"]
+        merged = "\n".join([(m["content"] or "").strip() for m in und if (m["content"] or "").strip()])
+        fulls = []
+        for m in und:
+            f = m["original_note_full"] or ""
+            if f and f not in fulls:
+                fulls.append(f)
+        con.execute("UPDATE communications SET content=?, original_note_full=? WHERE communication_id=?",
+                    (merged, "\n".join(fulls), keeper))
+        for m in und[1:]:
+            con.execute("UPDATE communication_attachments SET communication_id=? WHERE communication_id=?", (keeper, m["communication_id"]))
+            con.execute("DELETE FROM communications WHERE communication_id=?", (m["communication_id"],))
+            removed += 1
+        renumber(con, cid)
+        cnt = con.execute("SELECT COUNT(*) FROM communications WHERE customer_id=?", (cid,)).fetchone()[0]
+        last = con.execute("SELECT MAX(communication_date) FROM communications WHERE customer_id=?", (cid,)).fetchone()[0]
+        con.execute("UPDATE customers SET communication_count=?, last_communication_date=? WHERE customer_id=?", (cnt, last, cid))
+    return removed
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", required=True)
@@ -137,6 +177,8 @@ def main():
         sid = survivor["customer_id"]
         others = [x for x in grp if x["customer_id"] != sid]
         unit = " / ".join(list(dict.fromkeys([x["customer_unit"] for x in grp if x["customer_unit"]]))) or None
+        phones_raw = join_distinct([x["phone_raw"] for x in grp])
+        phones_norm = join_distinct([x["phone_normalized"] for x in grp])
         instr = uniq_join([x["instrument_models"] for x in grp])
         prod = uniq_join([x["product_families"] for x in grp])
         eng = uniq_join([x["engineer"] for x in grp])
@@ -159,7 +201,7 @@ def main():
             data_source=?, province=?, city=?, address=?, phone_raw=?, phone_normalized=?,
             updated_at=datetime('now','localtime') WHERE customer_id=?""",
             (unit, instr, prod, eng, dsrc, first("province"), first("city"), first("address"),
-             first("phone_raw"), first("phone_normalized"), sid))
+             phones_raw, phones_norm, sid))
         ids = [x["customer_id"] for x in others]
         q = ",".join(["?"] * len(ids))
         con.execute(f"UPDATE communications SET customer_id=? WHERE customer_id IN ({q})", [sid] + ids)
@@ -189,7 +231,11 @@ def main():
 
     if not a.dry_run:
         removed_comms += dedupe_all_comms(con)
+        removed_undated = merge_undated_all(con)
+        removed_comms += removed_undated
         con.commit()
+    else:
+        removed_undated = 0
 
     # 特殊核对 王君
     print("重复组(按名字):", len(dup), "删除重复客户:", removed_customers, "删除重复沟通:", removed_comms)
