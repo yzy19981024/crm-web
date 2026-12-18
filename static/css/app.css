@@ -329,3 +329,9 @@ img{max-width:100%}
 .gpill-btn{background:none;border:0;padding:0;cursor:pointer;line-height:0}
 .gpill-btn:hover .gpill{filter:brightness(.95);box-shadow:0 0 0 2px #e6efff}
 .grade-select{border:1px solid #b9cdfa;border-radius:20px;padding:2px 6px;font-size:10.5px;background:#fff;font-family:inherit;color:#2b3a52}
+/* 分级下拉：外观与原来的等级徽标一致，单击即可展开选择 */
+.gpill-select{appearance:none;-webkit-appearance:none;-moz-appearance:none;font-size:10.5px;font-weight:700;
+  padding:2px 9px;border-radius:20px;border:1px solid;white-space:nowrap;cursor:pointer;font-family:inherit;
+  text-align:center;line-height:1.4;outline:none;background-image:none}
+.gpill-select:hover{filter:brightness(.96)}
+.gpill-select:focus{box-shadow:0 0 0 2px #e6efff}

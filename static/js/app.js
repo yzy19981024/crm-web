@@ -37,6 +37,12 @@
   function fmtSize(b) { if (!b) return '0'; b = Number(b); var u = ['B', 'KB', 'MB', 'GB']; var i = 0; while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; } return (Math.round(b * 10) / 10) + u[i]; }
   function short(s, n) { s = s || ''; return s.length > n ? s.slice(0, n) + '…' : s; }
   function gp(g) { g = (g || 'C').toUpperCase(); return '<span class="gpill ' + g + '">' + g + ' 级</span>'; }
+  var GRADE_STYLE = { A: ['#e5484d', '#fdecec'], B: ['#f79009', '#fff4e5'], C: ['#2463eb', '#eaf0fe'], D: ['#8a94a6', '#eef1f5'] };
+  function gradeSelect(r) {
+    var g = (r.grade || 'C').toUpperCase(), st = GRADE_STYLE[g] || GRADE_STYLE.C;
+    var opts = ['A', 'B', 'C', 'D'].map(function (gg) { return '<option value="' + gg + '" ' + (gg === g ? 'selected' : '') + '>' + gg + ' 级</option>'; }).join('');
+    return '<select class="gpill-select" title="点击选择分级" style="color:' + st[0] + ';background:' + st[1] + ';border-color:' + st[0] + '22" onchange="App.saveGrade(\'' + r.customer_id + '\', this)">' + opts + '</select>';
+  }
   function dt(s) { return s ? String(s).replace('T', ' ') : '—'; }
 
   function toast(msg, type) {
@@ -177,7 +183,7 @@
     if (key === 'data_source') return '<span class="mini">' + esc(r.data_source || '—') + '</span>';
     if (key === 'region') return '<span class="mini">' + esc((r.province || '—') + ' · ' + (r.city || '未填')) + '</span>';
     if (key === 'phone') return '<span class="mini">' + esc(r.phone_raw || '—') + '</span>';
-    if (key === 'grade') return '<button class="gpill-btn" title="点击修改分级" onclick="App.editGrade(\'' + r.customer_id + '\', this, \'' + (r.grade || 'C') + '\')">' + gp(r.grade) + '</button>';
+    if (key === 'grade') return gradeSelect(r);
     if (key === 'comm') return '<span class="pill">' + r.communication_count + ' 次</span>';
     if (key === 'last') return '<span class="mini">' + (r.last_communication_date ? esc(r.last_communication_date) : '<span class="date-missing">日期缺失</span>') + '</span>';
     return '';
@@ -416,7 +422,7 @@
         '<div class="tl-body"><div class="editable-comm" title="点击修改内容" onclick="App.editCommInline(\'' + m.communication_id + '\', this)">' + esc(m.content || '（空）') + '</div>' + (m.contact_result ? '<div class="mini muted" style="margin-top:4px">通话结果：' + esc(m.contact_result) + (m.next_follow_up_date ? ' · 下次跟进：' + esc(m.next_follow_up_date) : '') + '</div>' : '') + attChips(m) + '</div></div>';
     }).join('') || '<div class="empty">暂无沟通记录</div>';
     var pc = ((c.province || '') + ' ' + (c.city || '')).trim() || '—';
-    return '<div class="cust-panel-head"><div><b>' + esc(c.customer_name) + '</b> <button class="gpill-btn" title="点击修改分级" onclick="App.editGrade(\'' + c.customer_id + '\', this, \'' + (c.grade || 'C') + '\')">' + gp(c.grade) + '</button> <span class="mini muted">' + esc(c.customer_unit || '') + '</span></div>' +
+    return '<div class="cust-panel-head"><div><b>' + esc(c.customer_name) + '</b> ' + gradeSelect(c) + ' <span class="mini muted">' + esc(c.customer_unit || '') + '</span></div>' +
       '<div class="rowact"><button class="btn ghost sm" onclick="App.editCustomer(\'' + c.customer_id + '\')">编辑资料</button>' +
       '<button class="btn ghost sm" onclick="App.exportCustomerComms(\'' + c.customer_id + '\')">导出沟通</button>' +
       '<button class="btn sm" onclick="App.openAddComm(\'' + c.customer_id + '\')">＋ 新增沟通</button>' +
@@ -477,6 +483,12 @@
     }
     inp.addEventListener('blur', function () { finish(false); });
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } else if (e.key === 'Escape') { finish(true); } });
+  }
+  function saveGrade(id, sel) {
+    var g = sel.value;
+    api('/api/customers/' + encodeURIComponent(id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ grade: g }) })
+      .then(function () { toast('分级已更新为 ' + g + ' 级'); state.meta = null; refreshAfterGrade(); })
+      .catch(function (e) { toast(e.message, 'err'); refreshAfterGrade(); });
   }
   function editGrade(id, el, cur) {
     var sel = document.createElement('select'); sel.className = 'grade-select';
@@ -926,7 +938,7 @@
     applyFilters: applyFilters, resetFilters: resetFilters, toggleGrade: toggleGrade, gotoPage: gotoPage,
     openCustomer: openCustomer, newCustomer: newCustomer, editCustomer: editCustomer, saveCustomer: saveCustomer, deleteCustomer: deleteCustomer,
     openAddComm: openAddComm, saveComm: saveComm, pickGrade: pickGrade, editComm: editComm, updateComm: updateComm, deleteComm: deleteComm,
-    toggleCustomer: toggleCustomer, reloadCurrent: reloadCurrent, toggleColPanel: toggleColPanel, setCol: setCol, resetCols: resetCols, editField: editField, editCommInline: editCommInline, editCommDate: editCommDate, editGrade: editGrade,
+    toggleCustomer: toggleCustomer, reloadCurrent: reloadCurrent, toggleColPanel: toggleColPanel, setCol: setCol, resetCols: resetCols, editField: editField, editCommInline: editCommInline, editCommDate: editCommDate, editGrade: editGrade, saveGrade: saveGrade,
     uploadAttach: uploadAttach, deleteAttach: deleteAttach, exportComms: exportComms, exportCustomerComms: exportCustomerComms,
     pickRuleGrade: pickRuleGrade, toggleRule: toggleRule, saveRules: saveRules,
     onFilePick: onFilePick, doImport: doImport, doExport: doExport, pickExp: pickExp, deleteBatch: deleteBatch,
