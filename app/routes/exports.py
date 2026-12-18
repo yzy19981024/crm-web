@@ -1,0 +1,83 @@
+"""导出：单客户沟通记录、批量沟通记录。"""
+import io
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends
+from fastapi.responses import Response
+from openpyxl import Workbook
+
+from app.database import db
+from app.deps import get_current_user
+from app.routes._util import get_owned_customer
+from app.services.customer_service import query_customers
+from app.services.excel_service import _autosize, _write_header
+
+router = APIRouter(prefix="/api", tags=["exports"])
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def _xlsx_resp(wb, filename):
+    buf = io.BytesIO(); wb.save(buf)
+    return Response(buf.getvalue(), media_type=XLSX,
+                    headers={"Content-Disposition": "attachment; filename*=UTF-8''" + quote(filename)})
+
+
+@router.get("/customers/{cid}/communications/export")
+def export_customer_comms(cid: str, user=Depends(get_current_user)):
+    with db() as conn:
+        cust = get_owned_customer(conn, user, cid)
+        comms = [dict(r) for r in conn.execute(
+            "SELECT * FROM communications WHERE customer_id=? ORDER BY round_number", (cid,)).fetchall()]
+        atts = [dict(r) for r in conn.execute(
+            "SELECT communication_id,filename FROM communication_attachments WHERE customer_id=? ORDER BY attachment_id", (cid,)).fetchall()]
+    by_comm = {}
+    for a in atts:
+        by_comm.setdefault(a["communication_id"], []).append(a["filename"])
+    wb = Workbook(); ws = wb.active; ws.title = "沟通记录"
+    cols = ["客户编号", "客户名称", "轮次", "沟通日期", "沟通内容", "通话结果", "分级(沟通后)", "下次跟进", "附件数", "附件清单"]
+    _write_header(ws, cols)
+    for m in comms:
+        files = by_comm.get(m["communication_id"], [])
+        ws.append([cust["customer_id"], cust["customer_name"], m["round_number"], m["communication_date"],
+                   m["content"], m["contact_result"], m["grade_after"], m["next_follow_up_date"],
+                   len(files), "；".join(files)])
+    _autosize(ws)
+    name = f"沟通记录_{cust['customer_name'][:20]}_{cid}.xlsx"
+    return _xlsx_resp(wb, name)
+
+
+@router.get("/export-communications")
+def export_communications(scope: str = "all", keyword: str = "", province: str = "", city: str = "",
+                          source: str = "", grades: str = "", date_from: str = "", date_to: str = "",
+                          comm_min: str = "", comm_max: str = "", user=Depends(get_current_user)):
+    filters = dict(keyword=keyword, province=province, city=city, source=source, grades=grades,
+                   date_from=date_from, date_to=date_to, comm_min=comm_min, comm_max=comm_max,
+                   page=1, size=100000)
+    with db() as conn:
+        cust_rows, _ = query_customers(conn, user, filters)
+        ids = [r["customer_id"] for r in cust_rows]
+        cust_map = {r["customer_id"]: r for r in cust_rows}
+        comms = []
+        if ids:
+            q = ",".join(["?"] * len(ids))
+            comms = [dict(r) for r in conn.execute(
+                f"SELECT * FROM communications WHERE customer_id IN ({q}) ORDER BY customer_id, round_number", ids).fetchall()]
+            atts = [dict(r) for r in conn.execute(
+                f"SELECT communication_id,filename FROM communication_attachments WHERE customer_id IN ({q}) ORDER BY attachment_id", ids).fetchall()]
+        else:
+            atts = []
+    by_comm = {}
+    for a in atts:
+        by_comm.setdefault(a["communication_id"], []).append(a["filename"])
+    wb = Workbook(); ws = wb.active; ws.title = "客户沟通记录"
+    cols = ["客户编号", "客户名称", "省份", "城市", "分级", "负责人", "轮次", "沟通日期", "沟通内容",
+            "通话结果", "分级(沟通后)", "下次跟进", "附件数", "附件清单"]
+    _write_header(ws, cols)
+    for m in comms:
+        c = cust_map.get(m["customer_id"], {})
+        files = by_comm.get(m["communication_id"], [])
+        ws.append([m["customer_id"], c.get("customer_name"), c.get("province"), c.get("city"), c.get("grade"),
+                   c.get("owner_name"), m["round_number"], m["communication_date"], m["content"],
+                   m["contact_result"], m["grade_after"], m["next_follow_up_date"], len(files), "；".join(files)])
+    _autosize(ws)
+    return _xlsx_resp(wb, "客户沟通记录导出.xlsx")

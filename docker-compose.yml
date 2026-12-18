@@ -1,0 +1,14 @@
+services:
+  crm:
+    build: .
+    container_name: crm-call-assistant
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+      - ./imports:/app/imports:ro
+    environment:
+      # 如需首次启动自动导入示例 Excel，取消注释并放到 ./imports 下
+      # - SEED_XLSX=/app/imports/客户数据.xlsx
+      - TZ=Asia/Shanghai
+    restart: unless-stopped

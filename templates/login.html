@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#18283f">
+<title>{{ app_name }} · 登录</title>
+<link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<div class="login">
+  <div class="lb">
+    <div class="c1"></div><div class="c2"></div>
+    <div class="top">
+      <div class="logo">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3-8.6A2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.3 1.8.6 2.6a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.5-1.5a2 2 0 0 1 2.1-.5c.8.3 1.7.5 2.6.6a2 2 0 0 1 1.7 2z"/></svg>
+      </div>
+      <div><b style="font-size:16px">{{ app_name }}</b><div style="font-size:11px;color:#b9ccf0">CRM CALL ASSISTANT</div></div>
+    </div>
+    <h1>让每一次电联<br>都有据可依</h1>
+    <p>整合客户档案、沟通记录与分级管理，<br>用数据驱动电联，把时间花在最值得联系的客户上。</p>
+    <div class="feat">
+      <div class="f"><span class="ck">✓</span>客户信息一站式展示与分级管理</div>
+      <div class="f"><span class="ck">✓</span>按省市 / 沟通日期 / 次数 / 分级多维筛选</div>
+      <div class="f"><span class="ck">✓</span>全库关键词模糊搜索，秒级定位客户</div>
+      <div class="f"><span class="ck">✓</span>每日智能推荐应联系客户</div>
+      <div class="f"><span class="ck">✓</span>多用户隔离，各自管理自己的客户</div>
+    </div>
+    <div class="foot">复用产品报价系统账号体系 · 登录 / 注册 / 管理员权限</div>
+  </div>
+  <div class="lr">
+    <div class="login-card">
+      <h2 id="formTitle">欢迎回来 👋</h2>
+      <div class="sub" id="formSub">登录你的客户管理系统账号</div>
+      <div class="ltabs">
+        <button class="t on" data-tab="login" onclick="LTab('login')">登录</button>
+        <button class="t" data-tab="reg" onclick="LTab('reg')">注册</button>
+      </div>
+      <form id="loginForm" onsubmit="doLogin(event)">
+        <div class="lfield"><label>账号</label><div class="wrap"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+          <input name="username" autocomplete="username" placeholder="请输入账号" value="admin"></div></div>
+        <div class="lfield"><label>密码</label><div class="wrap"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          <input name="password" type="password" autocomplete="current-password" placeholder="请输入密码" value="admin123"></div></div>
+        <div class="lrow"><label><input type="checkbox" checked> 记住我</label></div>
+        <div class="err-msg" id="loginErr"></div>
+        <button class="lbtn" type="submit">登 录</button>
+      </form>
+      <form id="regForm" class="hidden" onsubmit="doRegister(event)">
+        <div class="lfield"><label>账号</label><div class="wrap"><input name="username" placeholder="用户名，至少2位" autocomplete="username"></div></div>
+        <div class="lfield"><label>显示名称</label><div class="wrap"><input name="display_name" placeholder="姓名 / 昵称"></div></div>
+        <div class="lfield"><label>密码</label><div class="wrap"><input name="password" type="password" placeholder="至少6位" autocomplete="new-password"></div></div>
+        <div class="err-msg" id="regErr"></div>
+        <button class="lbtn" type="submit">注册并登录</button>
+      </form>
+      <div class="lfoot">演示账号：admin / admin123 · sales01 / sales123</div>
+    </div>
+  </div>
+</div>
+<div class="toastbox" id="toastbox"></div>
+<script src="/static/js/login.js"></script>
+</body>
+</html>

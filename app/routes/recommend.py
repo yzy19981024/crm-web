@@ -1,0 +1,25 @@
+"""每日推荐接口。"""
+from fastapi import APIRouter, Depends, HTTPException
+
+from app.deps import get_current_user
+from app.services.recommend_service import compute, load_rules, save_rules
+
+router = APIRouter(prefix="/api", tags=["recommend"])
+
+
+@router.get("/recommend")
+def get_recommend(limit: int = 0, user=Depends(get_current_user)):
+    data, rules, total = compute(user, limit=limit or None)
+    return {"items": data, "rules": rules, "count": len(data), "total": total}
+
+
+@router.get("/settings/recommend")
+def get_rules(user=Depends(get_current_user)):
+    return {"rules": load_rules()}
+
+
+@router.put("/settings/recommend")
+def put_rules(data: dict, user=Depends(get_current_user)):
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="仅管理员可修改推荐规则")
+    return {"ok": True, "rules": save_rules(data)}

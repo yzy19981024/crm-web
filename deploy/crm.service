@@ -1,0 +1,14 @@
+[Unit]
+Description=CRM Call Assistant
+After=network.target
+
+[Service]
+User=www-data
+WorkingDirectory=/opt/crm_app
+Environment=TZ=Asia/Shanghai
+ExecStart=/opt/crm_app/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

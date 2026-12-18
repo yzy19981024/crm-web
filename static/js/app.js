@@ -1,0 +1,725 @@
+/* ============================================================
+   客户电联辅助系统 · 前端逻辑（单页应用）
+   结构：App.nav(view) 切换视图 -> 各 renderXxx() 拉取 /api 渲染
+   ============================================================ */
+(function () {
+  'use strict';
+  var USER = window.__USER__ || {};
+  var $ = function (s, el) { return (el || document).querySelector(s); };
+  var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
+
+  var state = {
+    meta: null,
+    filters: { keyword: '', province: '', city: '', source: '', grades: [], date_from: '', date_to: '', comm_min: '', comm_max: '', sort: 'grade' },
+    page: 1, size: 20, total: 0,
+    currentId: null,
+    adminTab: 'users',
+    recRules: null,
+    recList: []
+  };
+
+  var TITLES = {
+    dashboard: ['工作台', '客户电联辅助系统 · 数据总览'],
+    customers: ['客户管理', '客户信息展示 · 筛选 · 搜索 · 增删改查'],
+    recommend: ['每日推荐', '今日应联系客户 · 智能推荐 · 规则可配置'],
+    reports: ['统计报表', '多维度客户与沟通数据分析'],
+    import: ['导入 / 导出', '新客户导入 · 模板下载 · 数据库导出 · 批次管理'],
+    admin: ['管理员中心', '用户管理 · 导入批次 · 系统设置 · 操作日志'],
+    detail: ['客户详情', '客户信息 · 沟通记录时间线 · 新增沟通']
+  };
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function fmt(v) { return (v === null || v === undefined || v === '') ? '—' : esc(v); }
+  function short(s, n) { s = s || ''; return s.length > n ? s.slice(0, n) + '…' : s; }
+  function gp(g) { g = (g || 'C').toUpperCase(); return '<span class="gpill ' + g + '">' + g + ' 级</span>'; }
+  function dt(s) { return s ? String(s).replace('T', ' ') : '—'; }
+
+  function toast(msg, type) {
+    var box = $('#toastbox');
+    var el = document.createElement('div');
+    el.className = 'toast ' + (type || 'ok');
+    el.textContent = msg;
+    box.appendChild(el);
+    setTimeout(function () { el.remove(); }, 3200);
+  }
+
+  async function api(url, opts) {
+    opts = opts || {};
+    var r = await fetch(url, opts);
+    if (r.status === 401) { location.href = '/login'; throw new Error('未登录'); }
+    var d = null;
+    try { d = await r.json(); } catch (e) { d = {}; }
+    if (!r.ok) throw new Error((d && d.detail) || ('请求失败 ' + r.status));
+    return d;
+  }
+  function qs(obj) {
+    var p = new URLSearchParams();
+    Object.keys(obj).forEach(function (k) {
+      var v = obj[k];
+      if (v === null || v === undefined || v === '') return;
+      if (Array.isArray(v)) v = v.join(',');
+      if (v !== '') p.append(k, v);
+    });
+    return p.toString();
+  }
+  function openModal(html) { $('#modalRoot').innerHTML = '<div class="overlay" onclick="if(event.target===this)App.closeModal()"><div class="modal">' + html + '</div></div>'; }
+  function closeModal() { $('#modalRoot').innerHTML = ''; }
+
+  /* ---------------- 导航 ---------------- */
+  function nav(view) {
+    if (view === 'admin' && USER.role !== 'admin') { toast('需要管理员权限', 'err'); return; }
+    $$('.nav-item[data-view]').forEach(function (b) { b.classList.toggle('active', b.dataset.view === view); });
+    $$('.view').forEach(function (v) { v.classList.add('hidden'); });
+    var el = $('#view-' + view); if (el) el.classList.remove('hidden');
+    var t = TITLES[view] || ['', '']; $('#pageTitle').textContent = t[0]; $('#pageSub').textContent = t[1];
+    if (window.innerWidth <= 1024) $('#sidebar').classList.remove('open');
+    if (view === 'dashboard') renderDashboard();
+    else if (view === 'customers') renderCustomers();
+    else if (view === 'recommend') renderRecommend();
+    else if (view === 'reports') renderReports();
+    else if (view === 'import') renderImport();
+    else if (view === 'admin') renderAdmin();
+  }
+
+  /* ---------------- 工作台 ---------------- */
+  async function renderDashboard() {
+    var el = $('#view-dashboard');
+    el.innerHTML = '<div class="empty">加载中…</div>';
+    var d;
+    try { d = await api('/api/dashboard'); } catch (e) { el.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
+    var avg = d.total_customers ? (d.total_communications / Math.max(1, d.total_customers - d.no_comm_customers)) : 0;
+    var g = d.grade_distribution || {};
+    var tot = (g.A || 0) + (g.B || 0) + (g.C || 0) + (g.D || 0);
+    var pa = tot ? Math.round((g.A || 0) / tot * 100) : 0, pb = tot ? Math.round((g.B || 0) / tot * 100) : 0, pc = tot ? Math.round((g.C || 0) / tot * 100) : 0;
+    var donut = 'background:conic-gradient(#e5484d 0 ' + pa + '%,#f79009 ' + pa + '% ' + (pa + pb) + '%,#2463eb ' + (pa + pb) + '% ' + (pa + pb + pc) + '%,#c7cfdb ' + (pa + pb + pc) + '% 100%)';
+    var maxv = Math.max.apply(null, (d.trend || []).map(function (x) { return x.count; }).concat([1]));
+    var bars = (d.trend || []).map(function (x) {
+      var h = Math.max(6, Math.round(x.count / maxv * 140));
+      return '<div class="bar"><i style="height:' + h + 'px"></i><em>' + esc(x.month.slice(5)) + '月</em></div>';
+    }).join('') || '<div class="empty">暂无沟通数据</div>';
+    var recRows = (d.recommend_top || []).map(function (r) {
+      return '<tr><td class="cname">' + esc(short(r.customer_name, 22)) + '</td><td>' + fmt(r.province) + ' ' + fmt(r.city) + '</td><td>' + gp(r.grade) + '</td><td>' + fmt(r.last_communication_date) + '</td><td><b style="color:#e5484d">' + (r.gap_days == null ? '—' : r.gap_days) + '</b> 天</td></tr>';
+    }).join('') || '<tr><td colspan="5" class="empty">暂无推荐</td></tr>';
+
+    el.innerHTML =
+      '<div class="kpis">' +
+        kpi('#eaf0fe', '#2463eb', 'users', d.total_customers, '客户总数', '我的客户', '#12b76a') +
+        kpi('#f1eefe', '#7a5af8', 'phone', d.total_communications, '沟通记录总数', '覆盖 ' + (d.total_customers - d.no_comm_customers) + ' 位客户', '#12b76a') +
+        kpi('#fff4e5', '#f79009', 'calendar', d.recommend_count, '今日推荐待联系', '按推荐规则筛选', '#f79009') +
+        kpi('#eafaf3', '#12b76a', 'chart', avg.toFixed(1), '平均沟通次数 / 客户', '有沟通客户维度', '#6b7787') +
+      '</div>' +
+      '<div class="grid2" style="margin-top:14px">' +
+        '<div class="card"><div class="card-h"><b>沟通记录趋势</b><span class="sub">按沟通日期统计</span></div><div class="card-b"><div class="bars">' + bars + '</div></div></div>' +
+        '<div class="card"><div class="card-h"><b>客户质量分级分布</b><span class="sub">共 ' + tot + ' 位客户</span></div><div class="card-b" style="display:flex;align-items:center;gap:24px;flex-wrap:wrap">' +
+          '<div class="donut" style="' + donut + '"><div class="mid"><b>' + tot + '</b><span>客户总数</span></div></div>' +
+          '<div class="legend">' + legendRow('#e5484d', 'A 级 · 高价值', g.A || 0) + legendRow('#f79009', 'B 级 · 意向客户', g.B || 0) + legendRow('#2463eb', 'C 级 · 普通待培育', g.C || 0) + legendRow('#c7cfdb', 'D 级 · 无效/暂停', g.D || 0) + '</div>' +
+        '</div></div>' +
+      '</div>' +
+      '<div class="card" style="margin-top:14px"><div class="card-h"><b>今日推荐 TOP 5</b><span class="sub">规则：距最后沟通 ≥ ' + (d.rules.last_contact_days) + ' 天 · ' + (d.rules.include_grades || []).join('/') + ' 级 · 每日上限 ' + d.rules.daily_limit + '</span><button class="link" onclick="App.nav(\'recommend\')">查看全部 →</button></div>' +
+        '<div class="card-b" style="padding:0"><div class="table-wrap"><table class="table"><thead><tr><th>客户名称</th><th>省市</th><th>分级</th><th>最近沟通</th><th>距今天数</th></tr></thead><tbody>' + recRows + '</tbody></table></div></div></div>';
+    $('#recBadge').textContent = d.recommend_count;
+  }
+  function kpi(bg, color, icon, val, label, delta, dcolor) {
+    return '<div class="kpi"><div class="ico" style="background:' + bg + ';color:' + color + '">' + iconSvg(icon) + '</div>' +
+      '<div><div class="v">' + esc(val) + '</div><div class="l">' + label + '</div><div class="d" style="color:' + dcolor + '">' + delta + '</div></div></div>';
+  }
+  function legendRow(c, label, n) { return '<div class="row"><span class="sw" style="background:' + c + '"></span>' + label + '<b>' + n + '</b></div>'; }
+  function iconSvg(name) {
+    var p = {
+      users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+      phone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3-8.6A2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.3 1.8.6 2.6a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.5-1.5a2 2 0 0 1 2.1-.5c.8.3 1.7.5 2.6.6a2 2 0 0 1 1.7 2z"/>',
+      calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="m9 16 2 2 4-4"/>',
+      chart: '<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>',
+      check: '<path d="M20 6 9 17l-5-5"/>'
+    };
+    return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (p[name] || '') + '</svg>';
+  }
+
+  /* ---------------- 客户列表 ---------------- */
+  async function renderCustomers() {
+    var el = $('#view-customers');
+    el.innerHTML = '<div class="empty">加载中…</div>';
+    if (!state.meta) { try { state.meta = await api('/api/customers/meta'); } catch (e) { state.meta = { provinces: [], cities: [], sources: [], grades: {} }; } }
+    var m = state.meta, f = state.filters;
+    var provOpts = '<option value="">全部省份</option>' + m.provinces.map(function (p) { return '<option ' + (f.province === p ? 'selected' : '') + '>' + esc(p) + '</option>'; }).join('');
+    var cityOpts = '<option value="">全部城市</option>' + m.cities.map(function (p) { return '<option ' + (f.city === p ? 'selected' : '') + '>' + esc(p) + '</option>'; }).join('');
+    var srcOpts = '<option value="">全部来源</option>' + m.sources.map(function (p) { return '<option ' + (f.source === p ? 'selected' : '') + '>' + esc(p) + '</option>'; }).join('');
+    var gradeChips = ['A', 'B', 'C', 'D'].map(function (g) { return '<span class="chip ' + (f.grades.indexOf(g) >= 0 ? 'on' : '') + '" data-grade="' + g + '" onclick="App.toggleGrade(\'' + g + '\',this)">' + g + ' 级</span>'; }).join('');
+
+    el.innerHTML =
+      '<div class="toolbar">' +
+        '<div class="searchbox"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>' +
+        '<input id="custSearch" placeholder="全库关键词模糊搜索：客户名称 / 地址 / 联系人 / 电话 / 沟通内容" value="' + esc(f.keyword) + '"></div>' +
+        '<button class="btn" onclick="App.newCustomer()">＋ 新增客户</button>' +
+        '<button class="btn ghost" onclick="App.nav(\'import\')">导入</button>' +
+        '<button class="btn ghost" onclick="App.nav(\'import\')">导出</button>' +
+        '<button class="btn ghost" onclick="App.exportComms()">导出沟通记录</button>' +
+      '</div>' +
+      '<div class="filterbar">' +
+        '<div class="fld"><label>省份</label><select id="fProvince" onchange="App.applyFilters()">' + provOpts + '</select></div>' +
+        '<div class="fld"><label>城市</label><select id="fCity" onchange="App.applyFilters()">' + cityOpts + '</select></div>' +
+        '<div class="fld"><label>沟通日期</label><div style="display:flex;align-items:center;gap:6px"><input type="date" id="fFrom" value="' + esc(f.date_from) + '" onchange="App.applyFilters()"><span class="muted mini">至</span><input type="date" id="fTo" value="' + esc(f.date_to) + '" onchange="App.applyFilters()"></div></div>' +
+        '<div class="fld"><label>沟通次数</label><div style="display:flex;align-items:center;gap:6px"><input type="number" id="fMin" value="' + esc(f.comm_min) + '" style="min-width:56px" onchange="App.applyFilters()"><span class="muted mini">~</span><input type="number" id="fMax" value="' + esc(f.comm_max) + '" style="min-width:56px" onchange="App.applyFilters()"></div></div>' +
+        '<div class="fld"><label>客户质量分级</label><div class="chips">' + gradeChips + '</div></div>' +
+        '<div class="fld"><label>来源</label><select id="fSource" onchange="App.applyFilters()">' + srcOpts + '</select></div>' +
+        '<div class="fld"><label>排序</label><select id="fSort" onchange="App.applyFilters()"><option value="grade" ' + (f.sort === 'grade' ? 'selected' : '') + '>分级优先</option><option value="days" ' + (f.sort === 'days' ? 'selected' : '') + '>最近沟通</option><option value="comm" ' + (f.sort === 'comm' ? 'selected' : '') + '>沟通次数</option><option value="name" ' + (f.sort === 'name' ? 'selected' : '') + '>名称</option></select></div>' +
+        '<button class="btn" onclick="App.applyFilters()">查询</button>' +
+        '<button class="btn ghost" onclick="App.resetFilters()">重置</button>' +
+      '</div>' +
+      '<div class="result-meta" id="custMeta"></div>' +
+      '<div class="card"><div class="card-b" style="padding:0" id="custTable"><div class="empty">加载中…</div></div><div class="pager" id="custPager"></div></div>';
+    if (f.keyword) $('#custSearch').value = f.keyword;
+    $('#custSearch').addEventListener('keydown', function (e) { if (e.key === 'Enter') { state.filters.keyword = this.value.trim(); state.page = 1; loadCustomers(); } });
+    loadCustomers();
+  }
+
+  function buildFilterQuery() { return qs(Object.assign({}, state.filters, { page: state.page, size: state.size })); }
+
+  async function loadCustomers() {
+    var tbl = $('#custTable'); if (!tbl) return;
+    tbl.innerHTML = '<div class="empty">加载中…</div>';
+    var d;
+    try { d = await api('/api/customers?' + buildFilterQuery()); } catch (e) { tbl.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
+    state.total = d.total;
+    $('#custMeta').innerHTML = '<b style="color:#28374a">共 ' + d.total + ' 位客户</b><span>· 第 ' + d.page + ' 页 · 每页 ' + d.size + ' 条 · 按' + ({ grade: '客户分级', days: '最近沟通', comm: '沟通次数', name: '名称' }[state.filters.sort] || '分级') + '排序</span>';
+    if (!d.items.length) { tbl.innerHTML = '<div class="empty">没有符合条件的客户</div>'; $('#custPager').innerHTML = ''; return; }
+    var rows = d.items.map(function (r) {
+      var pc = (r.province || '—') + ' · ' + (r.city || '未填');
+      return '<tr>' +
+        '<td><div class="cname"><button class="link" onclick="App.openCustomer(\'' + r.customer_id + '\')">' + esc(short(r.customer_name, 22)) + '</button></div><div class="mini muted">' + esc(r.customer_id) + (USER.role === 'admin' && r.owner_name ? ' · ' + esc(r.owner_name) : '') + '</div></td>' +
+        '<td class="mini">' + esc(pc) + '</td>' +
+        '<td class="mini">' + esc(short(r.contact_name, 8) || '—') + '</td>' +
+        '<td class="mini">' + esc(r.phone_raw || '—') + '</td>' +
+        '<td>' + gp(r.grade) + '</td>' +
+        '<td><span class="pill">' + r.communication_count + ' 次</span></td>' +
+        '<td class="mini">' + (r.last_communication_date ? esc(r.last_communication_date) : '<span class="date-missing">日期缺失</span>') + '</td>' +
+        '<td><div class="rowact">' +
+          '<button class="btn ghost sm" onclick="App.editCustomer(\'' + r.customer_id + '\')">编辑</button>' +
+          '<button class="btn soft sm" onclick="App.openCustomer(\'' + r.customer_id + '\',true)">加沟通</button>' +
+          '<button class="btn danger sm" onclick="App.deleteCustomer(\'' + r.customer_id + '\')">删除</button>' +
+        '</div></td></tr>';
+    }).join('');
+    tbl.innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>客户 / 编号</th><th>省市</th><th>联系人</th><th>联系电话</th><th>分级</th><th>沟通次数</th><th>最近沟通</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    renderPager(d.total, d.page, d.size);
+  }
+
+  function renderPager(total, page, size) {
+    var pages = Math.max(1, Math.ceil(total / size));
+    var html = '<span class="mini muted">显示 ' + ((page - 1) * size + 1) + ' – ' + Math.min(page * size, total) + ' 条，共 ' + total + ' 条</span><div class="pages">';
+    html += '<button class="pg" onclick="App.gotoPage(' + Math.max(1, page - 1) + ')">上一页</button>';
+    var start = Math.max(1, page - 2), end = Math.min(pages, start + 4);
+    if (start > 1) html += '<button class="pg" onclick="App.gotoPage(1)">1</button>' + (start > 2 ? '<span class="muted mini">…</span>' : '');
+    for (var i = start; i <= end; i++) html += '<button class="pg ' + (i === page ? 'on' : '') + '" onclick="App.gotoPage(' + i + ')">' + i + '</button>';
+    if (end < pages) html += (end < pages - 1 ? '<span class="muted mini">…</span>' : '') + '<button class="pg" onclick="App.gotoPage(' + pages + ')">' + pages + '</button>';
+    html += '<button class="pg" onclick="App.gotoPage(' + Math.min(pages, page + 1) + ')">下一页</button></div>';
+    $('#custPager').innerHTML = html;
+  }
+
+  function applyFilters() {
+    var f = state.filters;
+    f.province = ($('#fProvince') || {}).value || '';
+    f.city = ($('#fCity') || {}).value || '';
+    f.source = ($('#fSource') || {}).value || '';
+    f.date_from = ($('#fFrom') || {}).value || '';
+    f.date_to = ($('#fTo') || {}).value || '';
+    f.comm_min = ($('#fMin') || {}).value || '';
+    f.comm_max = ($('#fMax') || {}).value || '';
+    f.sort = ($('#fSort') || {}).value || 'grade';
+    f.keyword = ($('#custSearch') || {}).value || '';
+    state.page = 1; loadCustomers();
+  }
+  function resetFilters() {
+    state.filters = { keyword: '', province: '', city: '', source: '', grades: [], date_from: '', date_to: '', comm_min: '', comm_max: '', sort: 'grade' };
+    state.page = 1; renderCustomers();
+  }
+  function toggleGrade(g, el) {
+    var arr = state.filters.grades, i = arr.indexOf(g);
+    if (i >= 0) arr.splice(i, 1); else arr.push(g);
+    el.classList.toggle('on'); state.page = 1; loadCustomers();
+  }
+  function gotoPage(p) { state.page = p; loadCustomers(); }
+  function globalSearch(e) { e.preventDefault(); state.filters.keyword = $('#globalSearch').value.trim(); state.page = 1; nav('customers'); }
+
+  /* ---------------- 客户详情 ---------------- */
+  async function openCustomer(id, autoAdd) {
+    state.currentId = id;
+    $$('.nav-item[data-view]').forEach(function (b) { b.classList.remove('active'); });
+    $$('.view').forEach(function (v) { v.classList.add('hidden'); });
+    $('#view-detail').classList.remove('hidden');
+    $('#pageTitle').textContent = TITLES.detail[0]; $('#pageSub').textContent = TITLES.detail[1];
+    var el = $('#view-detail'); el.innerHTML = '<div class="empty">加载中…</div>';
+    var d;
+    try { d = await api('/api/customers/' + encodeURIComponent(id)); } catch (e) { el.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
+    var c = d.customer, comms = d.communications || [];
+    state.currentCustomer = c;
+    var pc = (c.province || '') + ' ' + (c.city || '');
+    var tags = '<span class="pill">' + esc(c.customer_source_type || '—') + '</span> <span class="pill">' + esc(short(c.instrument_models, 16) || '—') + '</span> <span class="pill">负责人：' + esc(c.owner_name || '—') + '</span>';
+    var tl = comms.map(function (m) {
+      var ga = m.grade_after ? gp(m.grade_after) : '';
+      var missing = m.communication_date ? '' : '<span class="date-missing">· 日期缺失（可补录）</span>';
+      var atts = (m.attachments || []).map(function (a) { return '<a class="att-chip" href="/api/attachments/' + a.attachment_id + '">📎 ' + esc(short(a.filename, 20)) + '</a><button class="att-del" title="删除" onclick="App.deleteAttach(' + a.attachment_id + ')">×</button>'; }).join('');
+      return '<div class="tl-item"><div class="tl-top"><span class="tl-round">第 ' + m.round_number + ' 轮</span><span class="tl-date">' + (m.communication_date ? esc(m.communication_date) : '日期缺失') + missing + '</span>' + ga +
+        '<span style="margin-left:auto;display:flex;gap:5px"><button class="btn ghost sm" onclick="App.uploadAttach(\'' + m.communication_id + '\')">附件</button><button class="btn ghost sm" onclick="App.editComm(\'' + m.communication_id + '\')">编辑</button><button class="btn danger sm" onclick="App.deleteComm(\'' + m.communication_id + '\')">删除</button></span></div>' +
+        '<div class="tl-body">' + esc(m.content || '（空）') + (m.contact_result ? '<div class="mini muted" style="margin-top:4px">通话结果：' + esc(m.contact_result) + (m.next_follow_up_date ? ' · 下次跟进：' + esc(m.next_follow_up_date) : '') + '</div>' : '') + (atts ? '<div class="att-list">' + atts + '</div>' : '') + '</div></div>';
+    }).join('') || '<div class="empty">暂无沟通记录</div>';
+    var gap = '—';
+    if (c.last_communication_date) { var dd = (new Date(c.last_communication_date) - new Date(new Date().toISOString().slice(0, 10))) / 86400000; gap = Math.round(-dd); }
+
+    el.innerHTML =
+      '<div class="detail-head">' +
+        '<div class="dh-ava">' + esc((c.customer_name || '客').slice(0, 1)) + '</div>' +
+        '<div class="dh-main"><b>' + esc(short(c.customer_name, 26)) + '</b> ' + gp(c.grade) + '<div class="dh-id">' + esc(c.customer_id) + ' · ' + esc(pc) + ' &nbsp; ' + tags + '</div></div>' +
+        '<div class="dh-stats"><div class="s"><b>' + c.communication_count + '</b><span>沟通次数</span></div><div class="s"><b>' + (c.last_communication_date ? esc(c.last_communication_date) : '—') + '</b><span>最近沟通</span></div><div class="s"><b>' + gap + '</b><span>距今天数</span></div></div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" onclick="App.exportCustomerComms(\'' + c.customer_id + '\')">导出沟通</button><button class="btn ghost" onclick="App.editCustomer(\'' + c.customer_id + '\')">编辑资料</button><button class="btn" onclick="App.openAddComm(\'' + c.customer_id + '\')">＋ 新增沟通记录</button></div>' +
+      '</div>' +
+      '<div style="margin-bottom:12px"><button class="link" onclick="App.nav(\'customers\')">← 返回客户列表</button></div>' +
+      '<div class="cols">' +
+        '<div class="card"><div class="card-h"><b>客户画像</b><span class="sub">基础档案</span></div><div class="card-b" style="padding-top:6px">' +
+          kv('省份 / 城市', pc) + kv('详细地址', c.address) + kv('联系人', c.contact_name) + kv('联系电话', c.phone_raw) +
+          kv('仪器型号', c.instrument_models) + kv('产品族', c.product_families) + kv('服务工程师', c.engineer) + kv('来源表', c.source_types) +
+        '</div></div>' +
+        '<div class="card"><div class="card-h"><b>沟通记录</b><span class="sub">共 ' + comms.length + ' 轮 · 按轮次排列</span></div><div class="card-b"><div class="tl">' + tl + '</div></div></div>' +
+      '</div>';
+    if (autoAdd) openAddComm(c.customer_id);
+  }
+  function kv(k, v) { return '<div class="kv"><div class="k">' + k + '</div><div class="v">' + fmt(v) + '</div></div>'; }
+
+  /* ---------------- 弹窗：客户 / 沟通 ---------------- */
+  function customerForm(c) {
+    c = c || {};
+    var opt = function (v, label, cur) { return '<option value="' + v + '" ' + ((cur || '') === v ? 'selected' : '') + '>' + label + '</option>'; };
+    return '<div class="mfld"><label>客户名称 *</label><input name="customer_name" value="' + esc(c.customer_name || '') + '"></div>' +
+      '<div class="mfld"><label>客户分级</label><select name="grade">' + opt('A', 'A 级 · 高价值', c.grade) + opt('B', 'B 级 · 意向', c.grade) + opt('C', 'C 级 · 普通', c.grade) + opt('D', 'D 级 · 无效/暂停', c.grade) + '</select></div>' +
+      '<div class="mfld"><label>省份</label><input name="province" value="' + esc(c.province || '') + '"></div>' +
+      '<div class="mfld"><label>城市</label><input name="city" value="' + esc(c.city || '') + '"></div>' +
+      '<div class="mfld full"><label>详细地址</label><input name="address" value="' + esc(c.address || '') + '"></div>' +
+      '<div class="mfld"><label>联系人</label><input name="contact_name" value="' + esc(c.contact_name || '') + '"></div>' +
+      '<div class="mfld"><label>联系电话</label><input name="phone_raw" value="' + esc(c.phone_raw || '') + '"></div>' +
+      '<div class="mfld"><label>仪器型号</label><input name="instrument_models" value="' + esc(c.instrument_models || '') + '"></div>' +
+      '<div class="mfld"><label>产品族/品名</label><input name="product_families" value="' + esc(c.product_families || '') + '"></div>';
+  }
+  function newCustomer() {
+    openModal('<div class="modal-h"><div><b>新增客户</b><div class="sub">手动创建客户档案</div></div><button class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
+      '<form onsubmit="App.saveCustomer(event,\'\')"><div class="modal-b">' + customerForm({}) + '</div>' +
+      '<div class="modal-f"><button type="button" class="btn ghost" onclick="App.closeModal()">取消</button><button class="btn" type="submit">保存</button></div></form>');
+  }
+  async function editCustomer(id) {
+    var d;
+    try { d = await api('/api/customers/' + encodeURIComponent(id)); } catch (e) { return toast(e.message, 'err'); }
+    openModal('<div class="modal-h"><div><b>编辑客户</b><div class="sub">' + esc(d.customer.customer_id) + '</div></div><button class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
+      '<form onsubmit="App.saveCustomer(event,\'' + id + '\')"><div class="modal-b">' + customerForm(d.customer) + '</div>' +
+      '<div class="modal-f"><button type="button" class="btn ghost" onclick="App.closeModal()">取消</button><button class="btn" type="submit">保存</button></div></form>');
+  }
+  async function saveCustomer(e, id) {
+    e.preventDefault();
+    var f = e.target, data = {};
+    ['customer_name', 'grade', 'province', 'city', 'address', 'contact_name', 'phone_raw', 'instrument_models', 'product_families'].forEach(function (k) {
+      if (f[k]) data[k] = f[k].value;
+    });
+    if (!data.customer_name.trim()) return toast('客户名称必填', 'err');
+    try {
+      if (id) await api('/api/customers/' + encodeURIComponent(id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+      else await api('/api/customers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+      closeModal(); toast('已保存');
+      if (id) { if (!$('#view-detail').classList.contains('hidden')) openCustomer(id); else loadCustomers(); }
+      else { state.meta = null; nav('customers'); }
+    } catch (ex) { toast(ex.message, 'err'); }
+  }
+  async function deleteCustomer(id) {
+    if (!confirm('确定删除该客户吗？删除后可在管理端恢复（软删除）。')) return;
+    try { await api('/api/customers/' + encodeURIComponent(id), { method: 'DELETE' }); toast('已删除'); state.meta = null; nav('customers'); }
+    catch (e) { toast(e.message, 'err'); }
+  }
+
+  function openAddComm(id) {
+    var c = state.currentCustomer || {};
+    var opt = function (v, label, cur) { return '<option value="' + v + '" ' + ((cur || '') === v ? 'selected' : '') + '>' + label + '</option>'; };
+    var today = new Date().toISOString().slice(0, 10);
+    openModal('<div class="modal-h"><div><b>新增沟通记录</b><div class="sub">客户：' + esc(short(c.customer_name || '', 24)) + ' · ' + esc(id) + '</div></div><button class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
+      '<form onsubmit="App.saveComm(event,\'' + id + '\')"><div class="modal-b">' +
+        '<div class="mfld"><label>沟通时间</label><input type="date" name="communication_date" value="' + today + '"></div>' +
+        '<div class="mfld"><label>沟通轮次（自动生成）</label><input value="自动（当前第 ' + ((c.communication_count || 0) + 1) + ' 轮）" disabled><span class="hint">轮次 = 该客户现有最大轮次 + 1</span></div>' +
+        '<div class="mfld full"><label>沟通内容 *</label><textarea name="content" placeholder="记录本次通话要点、客户需求、后续安排…"></textarea></div>' +
+        '<div class="mfld"><label>通话结果</label><select name="contact_result">' + opt('', '未选择') + opt('接通 · 有效沟通', '接通 · 有效沟通') + opt('未接听', '未接听') + opt('挂断', '挂断') + opt('微信沟通', '微信沟通') + '</select></div>' +
+        '<div class="mfld"><label>下次跟进日期</label><input type="date" name="next_follow_up_date"></div>' +
+        '<div class="mfld full"><label>附件（可选，可多选）</label><input type="file" name="files" multiple></div>' +
+        '<div class="mfld full"><label>修改客户分级</label><div class="radio-row">' + ['A', 'B', 'C', 'D'].map(function (g) { return '<span class="chip ' + ((c.grade || 'C') === g ? 'on' : '') + '" data-g="' + g + '" onclick="App.pickGrade(this)">' + g + ' 级</span>'; }).join('') + '</div><input type="hidden" name="grade_after" value="' + esc(c.grade || 'C') + '"><span class="hint">保存后同步更新客户主表分级</span></div>' +
+      '</div><div class="modal-f"><button type="button" class="btn ghost" onclick="App.closeModal()">取消</button><button class="btn" type="submit">保存沟通记录</button></div></form>');
+  }
+  function pickGrade(el) {
+    var row = el.parentNode; $$('.chip', row).forEach(function (x) { x.classList.remove('on'); }); el.classList.add('on');
+    var inp = row.parentNode.querySelector('input[name="grade_after"]'); if (inp) inp.value = el.dataset.g;
+  }
+  async function saveComm(e, id) {
+    e.preventDefault();
+    var f = e.target, data = {
+      communication_date: f.communication_date.value, content: f.content.value,
+      contact_result: f.contact_result.value, next_follow_up_date: f.next_follow_up_date.value,
+      grade_after: f.grade_after.value
+    };
+    if (!data.content.trim()) return toast('沟通内容必填', 'err');
+    try {
+      var d = await api('/api/customers/' + encodeURIComponent(id) + '/communications', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+      if (f.files && f.files.files && f.files.files.length) { await uploadCommFiles(d.communication_id, f.files.files); }
+      closeModal(); toast('已保存沟通记录'); openCustomer(id);
+    }
+    catch (ex) { toast(ex.message, 'err'); }
+  }
+  async function editComm(cid) {
+    var c = state.currentCustomer || {}, comms = (window.__curComms || []);
+    var m = comms.filter(function (x) { return x.communication_id === cid; })[0];
+    if (!m) { // refetch
+      try { var d = await api('/api/customers/' + encodeURIComponent(c.customer_id)); comms = d.communications; m = comms.filter(function (x) { return x.communication_id === cid; })[0]; } catch (e) { return toast(e.message, 'err'); }
+    }
+    if (!m) return;
+    openModal('<div class="modal-h"><div><b>编辑沟通记录</b><div class="sub">第 ' + m.round_number + ' 轮 · ' + esc(cid) + '</div></div><button class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
+      '<form onsubmit="App.updateComm(event,\'' + cid + '\')"><div class="modal-b">' +
+        '<div class="mfld"><label>沟通时间（可补录）</label><input type="date" name="communication_date" value="' + esc(m.communication_date || '') + '"></div>' +
+        '<div class="mfld"><label>轮次</label><input type="number" name="round_number" value="' + m.round_number + '"></div>' +
+        '<div class="mfld full"><label>沟通内容</label><textarea name="content">' + esc(m.content || '') + '</textarea></div>' +
+        '<div class="mfld"><label>通话结果</label><input name="contact_result" value="' + esc(m.contact_result || '') + '"></div>' +
+        '<div class="mfld"><label>下次跟进</label><input type="date" name="next_follow_up_date" value="' + esc(m.next_follow_up_date || '') + '"></div>' +
+      '</div><div class="modal-f"><button type="button" class="btn ghost" onclick="App.closeModal()">取消</button><button class="btn" type="submit">保存</button></div></form>');
+  }
+  async function updateComm(e, cid) {
+    e.preventDefault(); var f = e.target;
+    var data = { communication_date: f.communication_date.value, content: f.content.value, round_number: f.round_number.value, contact_result: f.contact_result.value, next_follow_up_date: f.next_follow_up_date.value };
+    try { await api('/api/communications/' + encodeURIComponent(cid), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }); closeModal(); toast('已保存'); openCustomer(state.currentCustomer.customer_id); }
+    catch (ex) { toast(ex.message, 'err'); }
+  }
+  async function deleteComm(cid) {
+    if (!confirm('确定删除这条沟通记录？')) return;
+    try { await api('/api/communications/' + encodeURIComponent(cid), { method: 'DELETE' }); toast('已删除'); openCustomer(state.currentCustomer.customer_id); }
+    catch (e) { toast(e.message, 'err'); }
+  }
+
+  /* ---------------- 每日推荐 ---------------- */
+  async function renderRecommend() {
+    var el = $('#view-recommend'); el.innerHTML = '<div class="empty">加载中…</div>';
+    var d, rr;
+    try { d = await api('/api/recommend'); rr = await api('/api/settings/recommend'); } catch (e) { el.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
+    state.recRules = rr.rules; state.recList = d.items;
+    var g = {}; d.items.forEach(function (x) { g[x.grade] = (g[x.grade] || 0) + 1; });
+    var rows = d.items.map(function (r) {
+      return '<tr><td><button class="link" onclick="App.openCustomer(\'' + r.customer_id + '\',true)">' + esc(short(r.customer_name, 18)) + '</button><div class="mini muted">' + esc(r.customer_id) + '</div></td>' +
+        '<td class="mini">' + fmt(r.province) + ' ' + fmt(r.city) + '</td><td>' + gp(r.grade) + '</td><td class="mini">' + fmt(r.last_communication_date) + '</td>' +
+        '<td><span class="reason">距今 ' + (r.gap_days == null ? '—' : r.gap_days) + ' 天</span></td><td class="mini">' + esc(r.phone_raw || '—') + '</td>' +
+        '<td><div class="rowact"><a class="btn sm" href="tel:' + esc(r.phone_raw || '') + '">拨打</a><button class="btn ghost sm" onclick="App.openCustomer(\'' + r.customer_id + '\')">查看</button></div></td></tr>';
+    }).join('') || '<tr><td colspan="7" class="empty">当前规则下暂无推荐</td></tr>';
+    var isAdmin = USER.role === 'admin';
+    var rules = rr.rules;
+    var chip = function (g) { return '<span class="chip ' + ((rules.include_grades || []).indexOf(g) >= 0 ? 'on' : '') + '" data-g="' + g + '" onclick="App.pickRuleGrade' + (isAdmin ? '(this)' : '(this,true)') + '">' + g + '</span>'; };
+    el.innerHTML =
+      '<div class="kpis" style="margin-bottom:14px">' +
+        kpi('#eaf0fe', '#2463eb', 'calendar', (d.total != null ? d.total : d.count), '候选总数 (N)', '符合推荐规则', '#2463eb') +
+        kpi('#f1eefe', '#7a5af8', 'check', d.count, '今日推荐 (M)', '每日上限 ' + rules.daily_limit, '#7a5af8') +
+        kpi('#fdecec', '#e5484d', 'users', g.A || 0, 'A 级待跟进', '优先联系', '#e5484d') +
+        kpi('#fff4e5', '#f79009', 'users', g.B || 0, 'B 级待跟进', '本页展示', '#f79009') +
+      '</div>' +
+      '<div class="grid-cols">' +
+        '<div class="card"><div class="card-h"><b>今日推荐沟通清单</b><span class="sub">排序：' + (rules.order === 'days_then_grade' ? '间隔优先' : '分级优先 → 间隔大') + '</span><button class="btn sm" onclick="window.location=\'/api/export-recommend\'">导出名单</button></div>' +
+          '<div class="card-b" style="padding:0"><div class="table-wrap"><table class="table"><thead><tr><th>客户</th><th>省市</th><th>分级</th><th>最近沟通</th><th>推荐理由</th><th>电话</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div></div></div>' +
+        '<div class="card"><div class="card-h"><b>推荐规则设置</b><span class="sub">' + (isAdmin ? '保存后即时生效' : '仅管理员可修改') + '</span></div><div class="card-b">' +
+          '<div class="setrow"><div class="lab"><b>距最后沟通 ≥ 天数</b><span>超过该天数进入推荐</span></div><input class="num" id="rDays" type="number" value="' + rules.last_contact_days + '" ' + (isAdmin ? '' : 'disabled') + '></div>' +
+          '<div class="setrow"><div class="lab"><b>包含客户分级</b><span>多选</span></div><div class="chips">' + chip('A') + chip('B') + chip('C') + chip('D') + '</div></div>' +
+          '<div class="setrow"><div class="lab"><b>每日推荐上限</b><span>控制每日工作量</span></div><input class="num" id="rLimit" type="number" value="' + rules.daily_limit + '" ' + (isAdmin ? '' : 'disabled') + '></div>' +
+          '<div class="setrow"><div class="lab"><b>排除无电话客户</b><span>无号码不推荐</span></div><div class="toggle ' + (rules.exclude_no_phone ? 'on' : '') + '" id="rNoPhone" onclick="' + (isAdmin ? 'App.toggleRule(this)' : '') + '"></div></div>' +
+          '<div class="setrow"><div class="lab"><b>包含从未联系客户</b><span>无沟通记录者置顶</span></div><div class="toggle ' + (rules.include_never_contact ? 'on' : '') + '" id="rNever" onclick="' + (isAdmin ? 'App.toggleRule(this)' : '') + '"></div></div>' +
+          '<div class="setrow" style="border:0"><div class="lab"><b>排序策略</b><span>决定推荐顺序</span></div><select id="rOrder" ' + (isAdmin ? '' : 'disabled') + ' style="border:1px solid var(--line);border-radius:8px;padding:6px 8px"><option value="grade_then_days" ' + (rules.order === 'grade_then_days' ? 'selected' : '') + '>分级优先 → 间隔大</option><option value="days_then_grade" ' + (rules.order === 'days_then_grade' ? 'selected' : '') + '>间隔大优先</option></select></div>' +
+          (isAdmin ? '<button class="btn" style="width:100%;justify-content:center;margin-top:14px" onclick="App.saveRules()">保存推荐规则</button>' : '<div class="mini muted" style="margin-top:12px;text-align:center">如需调整规则请联系管理员</div>') +
+          '<div class="mini muted" style="margin-top:10px;text-align:center">候选 <b style="color:#2463eb">' + (d.total != null ? d.total : d.count) + '</b> · 今日推荐 <b style="color:#2463eb">' + d.count + '</b> 位</div>' +
+        '</div></div>' +
+      '</div>';
+    window.__recGrades = (rules.include_grades || []).slice();
+  }
+  function pickRuleGrade(el, readonly) {
+    if (readonly) return;
+    var g = el.dataset.g, arr = window.__recGrades || [], i = arr.indexOf(g);
+    if (i >= 0) arr.splice(i, 1); else arr.push(g);
+    el.classList.toggle('on'); window.__recGrades = arr;
+  }
+  function toggleRule(el) { el.classList.toggle('on'); }
+  async function saveRules() {
+    var rules = {
+      last_contact_days: parseInt($('#rDays').value || '30', 10),
+      include_grades: window.__recGrades || ['A', 'B'],
+      daily_limit: parseInt($('#rLimit').value || '20', 10),
+      exclude_no_phone: $('#rNoPhone').classList.contains('on'),
+      include_never_contact: $('#rNever').classList.contains('on'),
+      order: ($('#rOrder') ? $('#rOrder').value : ((state.recRules && state.recRules.order) || 'grade_then_days'))
+    };
+    try { await api('/api/settings/recommend', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rules) }); toast('推荐规则已保存'); renderRecommend(); }
+    catch (e) { toast(e.message, 'err'); }
+  }
+
+  /* ---------------- 导入 / 导出 ---------------- */
+  async function renderImport() {
+    var el = $('#view-import');
+    el.innerHTML =
+      '<div class="grid2">' +
+        '<div class="card"><div class="card-h"><b>新客户导入</b><span class="sub">Excel · 字段映射与去重校验</span></div><div class="card-b">' +
+          '<div class="drop" onclick="document.getElementById(\'impFile\').click()"><div class="di">' +
+            '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg></div>' +
+            '<b>点击选择 Excel 文件</b><div class="mini" style="margin-top:6px">支持 .xlsx / .xlsm，最大 30MB；仅导入到你自己的客户库</div></div>' +
+          '<input type="file" id="impFile" accept=".xlsx,.xlsm" class="hidden" onchange="App.onFilePick(this)">' +
+          '<div class="mini" id="impFileName" style="margin-top:10px;color:#2463eb"></div>' +
+          '<div class="switch-line" style="margin-top:12px"><label class="mini muted">导入模板</label>' +
+            '<select id="impMode" style="border:1px solid var(--line);border-radius:8px;padding:7px 9px"><option value="two_sheet">两 Sheet（客户 + 沟通）</option><option value="wide">单表宽表</option></select>' +
+            '<a class="btn ghost sm" href="/api/template?mode=two_sheet">下载两Sheet模板</a>' +
+            '<a class="btn ghost sm" href="/api/template?mode=wide">下载宽表模板</a></div>' +
+          '<button class="btn" style="width:100%;justify-content:center;margin-top:14px" onclick="App.doImport()">开始导入</button>' +
+        '</div></div>' +
+        '<div class="card"><div class="card-h"><b>数据库导出</b><span class="sub">导出 Excel / CSV</span></div><div class="card-b">' +
+          '<div class="mfld" style="margin-bottom:12px"><label>导出范围</label><div class="chips"><span class="chip on" data-exp="scope" data-v="all" onclick="App.pickExp(this)">全库导出</span><span class="chip" data-exp="scope" data-v="filtered" onclick="App.pickExp(this)">当前筛选结果</span></div></div>' +
+          '<div class="mfld" style="margin-bottom:12px"><label>导出内容</label><div class="chips"><span class="chip on" data-exp="inc" data-v="customers" onclick="App.pickExp(this)">客户主表</span><span class="chip on" data-exp="inc" data-v="communications" onclick="App.pickExp(this)">沟通记录</span><span class="chip on" data-exp="inc" data-v="wide" onclick="App.pickExp(this)">合并宽表</span></div></div>' +
+          '<div class="mfld" style="margin-bottom:12px"><label>文件格式</label><div class="chips"><span class="chip on" data-exp="fmt" data-v="xlsx" onclick="App.pickExp(this,true)">.xlsx</span><span class="chip" data-exp="fmt" data-v="csv" onclick="App.pickExp(this,true)">.csv</span></div></div>' +
+          '<button class="btn" style="width:100%;justify-content:center;margin-top:8px" onclick="App.doExport()">导出数据</button>' +
+          '<div class="mini muted" style="margin-top:10px">导出包含原始备注全文与来源追溯，确保可回溯；销售仅导出自己名下客户。</div>' +
+        '</div></div>' +
+      '</div>' +
+      '<div class="card" style="margin-top:14px"><div class="card-h"><b>导入批次记录</b><span class="sub">删除批次会归档该批次客户</span></div>' +
+        '<div class="card-b" style="padding:0" id="batchTable"><div class="empty">加载中…</div></div></div>';
+    loadBatches();
+  }
+  function onFilePick(inp) { $('#impFileName').textContent = inp.files[0] ? ('已选择：' + inp.files[0].name) : ''; }
+  async function doImport() {
+    var inp = $('#impFile');
+    if (!inp.files[0]) return toast('请先选择 Excel 文件', 'err');
+    var fd = new FormData(); fd.append('file', inp.files[0]); fd.append('mode', $('#impMode').value);
+    toast('正在导入，请稍候…');
+    try {
+      var d = await api('/api/import', { method: 'POST', body: fd });
+      toast('导入完成：新增 ' + d.inserted + '，更新 ' + d.updated + '，跳过 ' + d.skipped + '，沟通 ' + d.communications);
+      inp.value = ''; $('#impFileName').textContent = ''; state.meta = null; loadBatches();
+    } catch (e) { toast(e.message, 'err'); }
+  }
+  async function loadBatches() {
+    var el = $('#batchTable'); if (!el) return;
+    var d;
+    try { d = await api('/api/batches'); } catch (e) { el.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
+    if (!d.items.length) { el.innerHTML = '<div class="empty">暂无导入记录</div>'; return; }
+    var rows = d.items.map(function (b) {
+      var st = b.status === 'success' ? '<span class="gpill A" style="color:#12b76a;background:#eafaf3;border-color:#12b76a33">成功</span>' : '<span class="pill">' + esc(b.status) + '</span>';
+      return '<tr><td>#' + b.batch_id + '</td><td class="mini">' + esc(short(b.filename, 30)) + '</td><td class="mini">' + (b.import_mode === 'wide' ? '宽表' : '两Sheet') + '</td><td class="mini">' + esc(dt(b.uploaded_at)) + '</td><td>' + b.total_rows + '</td><td><b style="color:#12b76a">+' + b.inserted + '</b></td><td>' + b.updated + '</td><td>' + b.skipped + '</td>' + (USER.role === 'admin' ? '<td class="mini">' + esc(b.owner_name || '') + '</td>' : '') + '<td>' + st + '</td><td><button class="btn danger sm" onclick="App.deleteBatch(' + b.batch_id + ')">删除</button></td></tr>';
+    }).join('');
+    el.innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>批次</th><th>文件名</th><th>模式</th><th>时间</th><th>行数</th><th>新增</th><th>更新</th><th>跳过</th>' + (USER.role === 'admin' ? '<th>上传人</th>' : '') + '<th>状态</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+  }
+  async function deleteBatch(id) {
+    if (!confirm('确定删除该批次？该批次导入的客户将被归档。')) return;
+    try { await api('/api/batches/' + id, { method: 'DELETE' }); toast('已删除批次'); loadBatches(); state.meta = null; }
+    catch (e) { toast(e.message, 'err'); }
+  }
+  var expState = { scope: 'all', fmt: 'xlsx', inc: { customers: true, communications: true, wide: true } };
+  function pickExp(el, single) {
+    var group = el.dataset.exp;
+    if (single) { $$('.chip[data-exp="' + group + '"]').forEach(function (x) { x.classList.remove('on'); }); el.classList.add('on'); }
+    else  el.classList.toggle('on');
+    if (group === 'scope') expState.scope = ($$('.chip[data-exp="scope"].on')[0] || el).dataset.v;
+    else if (group === 'fmt') expState.fmt = ($$('.chip[data-exp="fmt"].on')[0] || el).dataset.v;
+    else { expState.inc = {}; $$('.chip[data-exp="inc"].on').forEach(function (x) { expState.inc[x.dataset.v] = true; }); }
+  }
+  function doExport() {
+    var inc = Object.keys(expState.inc).filter(function (k) { return expState.inc[k]; }).join(',') || 'customers';
+    var base = { scope: expState.scope, fmt: expState.fmt, include: inc };
+    if (expState.scope === 'filtered') Object.assign(base, state.filters);
+    window.location = '/api/export?' + qs(base);
+    toast('正在导出…');
+  }
+
+  /* ---------------- 管理员 ---------------- */
+  async function renderAdmin() {
+    if (USER.role !== 'admin') { nav('dashboard'); return; }
+    var el = $('#view-admin');
+    var tabs = '<div class="tabs">' +
+      tabBtn('users', '用户管理', state.adminTab) + tabBtn('batches', '导入批次', state.adminTab) + tabBtn('settings', '系统设置', state.adminTab) + tabBtn('logs', '操作日志', state.adminTab) + '</div>';
+    el.innerHTML = tabs + '<div id="adminBody"><div class="empty">加载中…</div></div>';
+    if (state.adminTab === 'users') await adminUsers();
+    else if (state.adminTab === 'batches') await adminBatches();
+    else if (state.adminTab === 'settings') await adminSettings();
+    else await adminLogs();
+  }
+  function tabBtn(k, label, cur) { return '<button class="tab ' + (cur === k ? 'on' : '') + '" onclick="App.adminTab(\'' + k + '\')">' + label + '</button>'; }
+  function adminTab(t) { state.adminTab = t; renderAdmin(); }
+
+  async function adminUsers() {
+    var body = $('#adminBody'); var d;
+    try { d = await api('/api/admin/users'); } catch (e) { body.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
+    var rows = d.items.map(function (u) {
+      var role = u.role === 'admin' ? '<span class="pill" style="background:#eaf0fe;color:#2463eb">管理员</span>' : '<span class="pill">销售</span>';
+      var st = u.status === 'active' ? '<span class="gpill" style="color:#12b76a;background:#eafaf3;border-color:#12b76a33">正常</span>' : '<span class="pill" style="background:#fdecec;color:#e5484d">已禁用</span>';
+      return '<tr><td class="cname">' + esc(u.username) + '</td><td>' + esc(u.display_name) + '</td><td>' + role + '</td><td>' + st + '</td><td>' + u.customer_count + '</td><td class="mini">' + esc(dt(u.last_login)) + '</td>' +
+        '<td><div class="rowact"><button class="btn ghost sm" onclick="App.editUser(' + u.user_id + ')">编辑</button><button class="btn ghost sm" onclick="App.resetPwd(' + u.user_id + ')">重置密码</button>' +
+        '<button class="btn ' + (u.status === 'active' ? 'danger' : 'green') + ' sm" onclick="App.toggleUser(' + u.user_id + ',' + (u.status === 'active') + ')">' + (u.status === 'active' ? '禁用' : '启用') + '</button>' +
+        '<button class="btn danger sm" onclick="App.delUser(' + u.user_id + ')">删除</button></div></td></tr>';
+    }).join('');
+    body.innerHTML = '<div class="card"><div class="card-h"><b>用户账号</b><span class="sub">共 ' + d.items.length + ' 个</span><button class="btn sm" onclick="App.addUser()">＋ 新增用户</button></div>' +
+      '<div class="card-b" style="padding:0"><div class="table-wrap"><table class="table"><thead><tr><th>用户名</th><th>显示名</th><th>角色</th><th>状态</th><th>客户数</th><th>最近登录</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div></div></div>';
+  }
+  function addUser() {
+    openModal('<div class="modal-h"><div><b>新增用户</b></div><button class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
+      '<form onsubmit="App.saveUser(event)"><div class="modal-b">' +
+        '<div class="mfld"><label>用户名 *</label><input name="username"></div><div class="mfld"><label>显示名称</label><input name="display_name"></div>' +
+        '<div class="mfld"><label>密码 *（≥6位）</label><input name="password" type="text"></div>' +
+        '<div class="mfld"><label>角色</label><select name="role"><option value="sales">销售</option><option value="admin">管理员</option></select></div>' +
+      '</div><div class="modal-f"><button type="button" class="btn ghost" onclick="App.closeModal()">取消</button><button class="btn" type="submit">创建</button></div></form>');
+  }
+  async function saveUser(e) {
+    e.preventDefault(); var f = e.target;
+    try { await api('/api/admin/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: f.username.value, display_name: f.display_name.value, password: f.password.value, role: f.role.value }) }); closeModal(); toast('已创建'); adminUsers(); }
+    catch (ex) { toast(ex.message, 'err'); }
+  }
+  async function editUser(id) {
+    var d = await api('/api/admin/users'); var u = d.items.filter(function (x) { return x.user_id === id; })[0]; if (!u) return;
+    openModal('<div class="modal-h"><div><b>编辑用户 · ' + esc(u.username) + '</b></div><button class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
+      '<form onsubmit="App.updateUser(event,' + id + ')"><div class="modal-b">' +
+        '<div class="mfld"><label>显示名称</label><input name="display_name" value="' + esc(u.display_name) + '"></div>' +
+        '<div class="mfld"><label>角色</label><select name="role"><option value="sales" ' + (u.role === 'sales' ? 'selected' : '') + '>销售</option><option value="admin" ' + (u.role === 'admin' ? 'selected' : '') + '>管理员</option></select></div>' +
+      '</div><div class="modal-f"><button type="button" class="btn ghost" onclick="App.closeModal()">取消</button><button class="btn" type="submit">保存</button></div></form>');
+  }
+  async function updateUser(e, id) {
+    e.preventDefault(); var f = e.target;
+    try { await api('/api/admin/users/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ display_name: f.display_name.value, role: f.role.value }) }); closeModal(); toast('已保存'); adminUsers(); }
+    catch (ex) { toast(ex.message, 'err'); }
+  }
+  async function resetPwd(id) {
+    var p = prompt('输入新密码（至少6位）：'); if (!p) return;
+    try { await api('/api/admin/users/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: p }) }); toast('密码已重置'); }
+    catch (e) { toast(e.message, 'err'); }
+  }
+  async function toggleUser(id, active) {
+    try { await api('/api/admin/users/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: active ? 'disabled' : 'active' }) }); toast('已更新'); adminUsers(); }
+    catch (e) { toast(e.message, 'err'); }
+  }
+  async function delUser(id) {
+    if (!confirm('删除该用户？其名下客户将转移给当前管理员。')) return;
+    try { await api('/api/admin/users/' + id, { method: 'DELETE' }); toast('已删除'); adminUsers(); }
+    catch (e) { toast(e.message, 'err'); }
+  }
+
+  async function adminBatches() {
+    var body = $('#adminBody'); var d;
+    try { d = await api('/api/batches'); } catch (e) { body.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
+    var rows = d.items.map(function (b) {
+      return '<tr><td>#' + b.batch_id + '</td><td class="mini">' + esc(short(b.filename, 34)) + '</td><td>' + b.total_rows + '</td><td>+' + b.inserted + '</td><td>' + b.updated + '</td><td>' + b.skipped + '</td><td class="mini">' + esc(b.owner_name || '') + '</td><td class="mini">' + esc(dt(b.uploaded_at)) + '</td><td>' + b.status + '</td><td><button class="btn danger sm" onclick="App.deleteBatch2(' + b.batch_id + ')">归档</button></td></tr>';
+    }).join('') || '<tr><td colspan="10" class="empty">暂无</td></tr>';
+    body.innerHTML = '<div class="card"><div class="card-b" style="padding:0"><div class="table-wrap"><table class="table"><thead><tr><th>批次</th><th>文件名</th><th>行数</th><th>新增</th><th>更新</th><th>跳过</th><th>上传人</th><th>时间</th><th>状态</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div></div></div>';
+  }
+  async function deleteBatch2(id) { if (!confirm('归档该批次及其客户？')) return; try { await api('/api/batches/' + id, { method: 'DELETE' }); toast('已归档'); adminBatches(); } catch (e) { toast(e.message, 'err'); } }
+
+  async function adminSettings() {
+    var body = $('#adminBody'); var rr;
+    try { rr = await api('/api/settings/recommend'); } catch (e) { body.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
+    var r = rr.rules;
+    window.__recGrades = (r.include_grades || []).slice();
+    body.innerHTML = '<div class="grid2"><div class="card"><div class="card-h"><b>推荐规则</b><span class="sub">影响每日推荐</span></div><div class="card-b">' +
+      '<div class="setrow"><div class="lab"><b>距最后沟通 ≥ 天数</b></div><input class="num" id="rDays" type="number" value="' + r.last_contact_days + '"></div>' +
+      '<div class="setrow"><div class="lab"><b>包含分级</b></div><div class="chips">' + ['A', 'B', 'C', 'D'].map(function (g) { return '<span class="chip ' + ((r.include_grades || []).indexOf(g) >= 0 ? 'on' : '') + '" data-g="' + g + '" onclick="App.pickRuleGrade(this)">' + g + '</span>'; }).join('') + '</div></div>' +
+      '<div class="setrow"><div class="lab"><b>每日上限</b></div><input class="num" id="rLimit" type="number" value="' + r.daily_limit + '"></div>' +
+      '<div class="setrow"><div class="lab"><b>排除无电话</b></div><div class="toggle ' + (r.exclude_no_phone ? 'on' : '') + '" id="rNoPhone" onclick="App.toggleRule(this)"></div></div>' +
+      '<div class="setrow" style="border:0"><div class="lab"><b>包含从未联系</b></div><div class="toggle ' + (r.include_never_contact ? 'on' : '') + '" id="rNever" onclick="App.toggleRule(this)"></div></div>' +
+      '<button class="btn" style="width:100%;justify-content:center;margin-top:12px" onclick="App.saveRules()">保存规则</button></div></div>' +
+      '<div class="card"><div class="card-h"><b>系统信息</b></div><div class="card-b"><div class="kv"><div class="k">数据备份</div><div class="v">建议定期备份 data/crm.db</div></div><div class="kv"><div class="k">模板下载</div><div class="v"><a href="/api/template?mode=two_sheet">两Sheet模板</a> · <a href="/api/template?mode=wide">宽表模板</a></div></div><div class="kv" style="border:0"><div class="k">技术栈</div><div class="v">FastAPI + SQLite + OpenPyXL</div></div></div></div></div>';
+  }
+  async function adminLogs() {
+    var body = $('#adminBody'); var d;
+    try { d = await api('/api/admin/logs'); } catch (e) { body.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
+    var rows = d.items.map(function (l) { return '<tr><td class="mini">' + esc(dt(l.created_at)) + '</td><td>' + esc(l.display_name || l.username || '') + '</td><td><span class="pill">' + esc(l.action) + '</span></td><td class="mini">' + esc(l.target_table || '') + ' ' + esc(l.target_id || '') + '</td><td class="mini muted">' + esc(short(l.detail || '', 60)) + '</td></tr>'; }).join('') || '<tr><td colspan="5" class="empty">暂无</td></tr>';
+    body.innerHTML = '<div class="card"><div class="card-b" style="padding:0"><div class="table-wrap"><table class="table"><thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>对象</th><th>详情</th></tr></thead><tbody>' + rows + '</tbody></table></div></div></div>';
+  }
+
+
+  /* ---------------- 附件 / 导出 / 统计报表 ---------------- */
+  async function uploadCommFiles(commId, fileList) {
+    var fd = new FormData();
+    for (var i = 0; i < fileList.length; i++) fd.append('files', fileList[i]);
+    await api('/api/communications/' + encodeURIComponent(commId) + '/attachments', { method: 'POST', body: fd });
+    toast('附件已上传');
+  }
+  function uploadAttach(commId) {
+    var inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true;
+    inp.onchange = async function () {
+      if (!inp.files || !inp.files.length) return;
+      try { await uploadCommFiles(commId, inp.files); openCustomer(state.currentCustomer.customer_id); }
+      catch (e) { toast(e.message, 'err'); }
+    };
+    inp.click();
+  }
+  async function deleteAttach(aid) {
+    if (!confirm('删除该附件？')) return;
+    try { await api('/api/attachments/' + aid, { method: 'DELETE' }); toast('附件已删除'); openCustomer(state.currentCustomer.customer_id); }
+    catch (e) { toast(e.message, 'err'); }
+  }
+  function exportCustomerComms(cid) { window.location = '/api/customers/' + encodeURIComponent(cid) + '/communications/export'; toast('正在导出沟通记录…'); }
+  function exportComms() { window.location = '/api/export-communications?' + qs(Object.assign({ scope: 'filtered' }, state.filters)); toast('正在导出沟通记录…'); }
+
+  async function renderReports() {
+    var el = $('#view-reports'); el.innerHTML = '<div class="empty">加载中…</div>';
+    var d;
+    try { d = await api('/api/reports'); } catch (e) { el.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
+    function hbars(list) {
+      if (!list || !list.length) return '<div class="empty">暂无数据</div>';
+      var max = Math.max.apply(null, list.map(function (x) { return x.v; }).concat([1]));
+      return list.map(function (x) { return '<div class="hbar"><span class="hb-k">' + esc(x.k) + '</span><span class="hb-track"><i style="width:' + Math.round(x.v / max * 100) + '%"></i></span><b>' + x.v + '</b></div>'; }).join('');
+    }
+    function bars(list) {
+      if (!list || !list.length) return '<div class="empty">暂无数据</div>';
+      var max = Math.max.apply(null, list.map(function (x) { return x.v; }).concat([1]));
+      return list.map(function (x) { var h = Math.max(6, Math.round(x.v / max * 140)); return '<div class="bar"><i style="height:' + h + 'px"></i><em>' + esc(String(x.k).slice(-2)) + '</em></div>'; }).join('');
+    }
+    var g = {}; (d.grade || []).forEach(function (x) { g[x.k] = x.v; });
+    var tot = (d.grade || []).reduce(function (s, x) { return s + x.v; }, 0);
+    var pa = tot ? Math.round((g.A || 0) / tot * 100) : 0, pb = tot ? Math.round((g.B || 0) / tot * 100) : 0, pc = tot ? Math.round((g.C || 0) / tot * 100) : 0;
+    var donut = 'background:conic-gradient(#e5484d 0 ' + pa + '%,#f79009 ' + pa + '% ' + (pa + pb) + '%,#2463eb ' + (pa + pb) + '% ' + (pa + pb + pc) + '%,#c7cfdb ' + (pa + pb + pc) + '% 100%)';
+    var top = (d.top_customers || []).map(function (r) { return '<tr><td><button class="link" onclick="App.openCustomer(\'' + r.customer_id + '\')">' + esc(short(r.customer_name, 20)) + '</button></td><td>' + gp(r.grade) + '</td><td>' + r.v + ' 次</td></tr>'; }).join('') || '<tr><td colspan="3" class="empty">暂无</td></tr>';
+    el.innerHTML =
+      '<div class="kpis" style="margin-bottom:14px">' +
+        kpi('#eaf0fe', '#2463eb', 'users', d.kpis.total_customers, '客户总数', '在库客户', '#2463eb') +
+        kpi('#f1eefe', '#7a5af8', 'phone', d.kpis.total_communications, '沟通记录总数', '累计', '#7a5af8') +
+        kpi('#eafaf3', '#12b76a', 'chart', d.kpis.avg_comm, '平均沟通次数', '有沟通客户维度', '#12b76a') +
+        kpi('#fff4e5', '#f79009', 'users', d.kpis.no_comm_customers, '无沟通客户', '待激活', '#f79009') +
+      '</div>' +
+      '<div class="grid2" style="margin-top:14px"><div class="card"><div class="card-h"><b>沟通趋势（按月）</b></div><div class="card-b"><div class="bars">' + bars(d.trend) + '</div></div></div>' +
+        '<div class="card"><div class="card-h"><b>客户分级分布</b><span class="sub">共 ' + tot + ' 位</span></div><div class="card-b" style="display:flex;align-items:center;gap:24px;flex-wrap:wrap"><div class="donut" style="' + donut + '"><div class="mid"><b>' + tot + '</b><span>客户</span></div></div><div class="legend">' + legendRow('#e5484d', 'A 级', g.A || 0) + legendRow('#f79009', 'B 级', g.B || 0) + legendRow('#2463eb', 'C 级', g.C || 0) + legendRow('#c7cfdb', 'D 级', g.D || 0) + '</div></div></div></div>' +
+      '<div class="grid2" style="margin-top:14px"><div class="card"><div class="card-h"><b>省份分布</b></div><div class="card-b">' + hbars(d.province) + '</div></div><div class="card"><div class="card-h"><b>沟通次数分布</b></div><div class="card-b">' + hbars(d.comm_dist) + '</div></div></div>' +
+      '<div class="grid2" style="margin-top:14px"><div class="card"><div class="card-h"><b>通话结果分布</b></div><div class="card-b">' + hbars(d.contact_result) + '</div></div><div class="card"><div class="card-h"><b>距最后沟通天数分布</b></div><div class="card-b">' + hbars(d.gap_dist) + '</div></div></div>' +
+      '<div class="grid2" style="margin-top:14px"><div class="card"><div class="card-h"><b>客户来源分布</b></div><div class="card-b">' + hbars(d.source) + '</div></div><div class="card"><div class="card-h"><b>沟通最活跃客户 TOP</b></div><div class="card-b" style="padding:0"><div class="table-wrap"><table class="table"><thead><tr><th>客户</th><th>分级</th><th>沟通次数</th></tr></thead><tbody>' + top + '</tbody></table></div></div></div></div>' +
+      ((d.owners && d.owners.length) ? '<div class="card" style="margin-top:14px"><div class="card-h"><b>负责人客户分布</b></div><div class="card-b">' + hbars(d.owners) + '</div></div>' : '');
+  }
+
+  /* ---------------- 其他 ---------------- */
+  async function logout() { try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) { } location.href = '/login'; }
+  function toggleSidebar() { $('#sidebar').classList.toggle('open'); }
+
+  // 保存当前客户沟通列表供编辑使用
+  var _origOpen = openCustomer;
+  openCustomer = async function (id, autoAdd) {
+    await _origOpen(id, autoAdd);
+    try { var d = await api('/api/customers/' + encodeURIComponent(id)); window.__curComms = d.communications; } catch (e) { }
+  };
+
+  window.App = {
+    nav: nav, toggleSidebar: toggleSidebar, logout: logout, globalSearch: globalSearch,
+    applyFilters: applyFilters, resetFilters: resetFilters, toggleGrade: toggleGrade, gotoPage: gotoPage,
+    openCustomer: openCustomer, newCustomer: newCustomer, editCustomer: editCustomer, saveCustomer: saveCustomer, deleteCustomer: deleteCustomer,
+    openAddComm: openAddComm, saveComm: saveComm, pickGrade: pickGrade, editComm: editComm, updateComm: updateComm, deleteComm: deleteComm,
+    uploadAttach: uploadAttach, deleteAttach: deleteAttach, exportComms: exportComms, exportCustomerComms: exportCustomerComms,
+    pickRuleGrade: pickRuleGrade, toggleRule: toggleRule, saveRules: saveRules,
+    onFilePick: onFilePick, doImport: doImport, doExport: doExport, pickExp: pickExp, deleteBatch: deleteBatch,
+    adminTab: adminTab, addUser: addUser, saveUser: saveUser, editUser: editUser, updateUser: updateUser, resetPwd: resetPwd, toggleUser: toggleUser, delUser: delUser, deleteBatch2: deleteBatch2,
+    closeModal: closeModal
+  };
+
+  // 初始化
+  document.addEventListener('DOMContentLoaded', function () {
+    if (USER.role !== 'admin') { var na = $('#navAdmin'); if (na) na.style.display = 'none'; }
+    var ava = (USER.display_name || 'U').slice(0, 1);
+    ['#sideAva', '#topAva'].forEach(function (s) { var e = $(s); if (e) e.textContent = ava; });
+    // 导航绑定
+    $$('.nav-item[data-view]').forEach(function (b) { b.addEventListener('click', function () { nav(b.dataset.view); }); });
+    nav('dashboard');
+  });
+})();

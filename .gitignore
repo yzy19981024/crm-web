@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+data/*
+!data/.gitkeep
+imports/*
+!imports/.gitkeep
+*.db
+*.sqlite
+*.sqlite3
+.env
+.DS_Store
+.pytest_cache/
+*.log
