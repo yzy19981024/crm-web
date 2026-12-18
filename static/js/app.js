@@ -393,6 +393,7 @@
 
   /* ---------------- 列表内展开：客户信息 + 沟通记录 ---------------- */
   function kvrow(k, v) { return '<div class="kv"><div class="k">' + k + '</div><div class="v">' + fmt(v) + '</div></div>'; }
+  function kvEdit(field, label, value) { return '<div class="kv"><div class="k">' + label + '</div><div class="v"><span class="editable" title="点击修改" onclick="App.editField(\'' + field + '\', this)">' + fmt(value) + '</span></div></div>'; }
   function attChips(m) {
     var atts = (m.attachments || []).map(function (a) { return '<a class="att-chip" href="/api/attachments/' + a.attachment_id + '">📎 ' + esc(short(a.filename, 18)) + '</a><button class="att-del" title="删除" onclick="App.deleteAttach(' + a.attachment_id + ')">×</button>'; }).join('');
     return atts ? '<div class="att-list">' + atts + '</div>' : '';
@@ -402,11 +403,11 @@
       var ga = m.grade_after ? gp(m.grade_after) : '';
       var miss = m.communication_date ? '' : '<span class="date-missing"> · 日期缺失（可补录）</span>';
       return '<div class="tl-item"><div class="tl-top"><span class="tl-round">第 ' + m.round_number + ' 轮</span>' +
-        '<span class="tl-date">' + (m.communication_date ? esc(m.communication_date) : '日期缺失') + miss + '</span>' + ga +
+        '<span class="tl-date"><span class="editable" title="点击修改日期" onclick="App.editCommDate(\'' + m.communication_id + '\', this)">' + (m.communication_date ? esc(m.communication_date) : '日期缺失') + '</span>' + miss + '</span>' + ga +
         '<span style="margin-left:auto;display:flex;gap:5px"><button class="btn ghost sm" onclick="App.uploadAttach(\'' + m.communication_id + '\')">附件</button>' +
         '<button class="btn ghost sm" onclick="App.editComm(\'' + m.communication_id + '\')">编辑</button>' +
         '<button class="btn danger sm" onclick="App.deleteComm(\'' + m.communication_id + '\')">删除</button></span></div>' +
-        '<div class="tl-body">' + esc(m.content || '（空）') + (m.contact_result ? '<div class="mini muted" style="margin-top:4px">通话结果：' + esc(m.contact_result) + (m.next_follow_up_date ? ' · 下次跟进：' + esc(m.next_follow_up_date) : '') + '</div>' : '') + attChips(m) + '</div></div>';
+        '<div class="tl-body"><div class="editable-comm" title="点击修改内容" onclick="App.editCommInline(\'' + m.communication_id + '\', this)">' + esc(m.content || '（空）') + '</div>' + (m.contact_result ? '<div class="mini muted" style="margin-top:4px">通话结果：' + esc(m.contact_result) + (m.next_follow_up_date ? ' · 下次跟进：' + esc(m.next_follow_up_date) : '') + '</div>' : '') + attChips(m) + '</div></div>';
     }).join('') || '<div class="empty">暂无沟通记录</div>';
     var pc = ((c.province || '') + ' ' + (c.city || '')).trim() || '—';
     return '<div class="cust-panel-head"><div><b>' + esc(c.customer_name) + '</b> ' + gp(c.grade) + ' <span class="mini muted">' + esc(c.customer_unit || '') + '</span></div>' +
@@ -414,10 +415,62 @@
       '<button class="btn ghost sm" onclick="App.exportCustomerComms(\'' + c.customer_id + '\')">导出沟通</button>' +
       '<button class="btn sm" onclick="App.openAddComm(\'' + c.customer_id + '\')">＋ 新增沟通</button>' +
       '<button class="btn danger sm" onclick="App.deleteCustomer(\'' + c.customer_id + '\')">删除</button></div></div>' +
-      '<div class="pgrid">' + kvrow('客户单位', c.customer_unit) + kvrow('数据源', c.data_source) + kvrow('省份/城市', pc) + kvrow('地址', c.address) +
-      kvrow('联系电话', c.phone_raw) + kvrow('仪器型号', c.instrument_models) + kvrow('产品族', c.product_families) +
-      kvrow('服务工程师', c.engineer) + kvrow('沟通次数', c.communication_count) + kvrow('最近沟通', c.last_communication_date) + '</div>' +
+      '<div class="pgrid">' + kvEdit('customer_name', '客户联系人', c.customer_name) + kvEdit('customer_unit', '客户单位', c.customer_unit) + kvEdit('data_source', '数据源', c.data_source) +
+      kvEdit('province', '省份', c.province) + kvEdit('city', '城市', c.city) + kvEdit('address', '地址', c.address) +
+      kvEdit('phone_raw', '联系电话', c.phone_raw) + kvEdit('instrument_models', '仪器型号', c.instrument_models) + kvEdit('product_families', '产品族', c.product_families) +
+      kvEdit('engineer', '服务工程师', c.engineer) + kvrow('沟通次数', c.communication_count) + kvrow('最近沟通', c.last_communication_date) + '</div>' +
       '<div class="panel-tl"><b>沟通记录（' + (comms || []).length + ' 轮）</b><div class="tl">' + tl + '</div></div>';
+  }
+  function editField(field, el) {
+    if (!state.currentCustomer) return;
+    var cid = state.currentCustomer.customer_id;
+    var old = (el.textContent === '—') ? '' : el.textContent;
+    var inp = document.createElement('input'); inp.type = 'text'; inp.value = old; inp.className = 'inline-input';
+    el.replaceWith(inp); inp.focus(); inp.select();
+    var done = false;
+    function finish(cancel) {
+      if (done) return; done = true;
+      var val = inp.value.trim();
+      if (cancel || val === old) { reloadCurrent(); return; }
+      var data = {}; data[field] = val;
+      api('/api/customers/' + encodeURIComponent(cid), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+        .then(function () { toast('已保存'); state.meta = null; reloadCurrent(); })
+        .catch(function (e) { toast(e.message, 'err'); reloadCurrent(); });
+    }
+    inp.addEventListener('blur', function () { finish(false); });
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } else if (e.key === 'Escape') { finish(true); } });
+  }
+  function editCommInline(cid, el) {
+    var old = el.textContent;
+    var ta = document.createElement('textarea'); ta.className = 'inline-textarea'; ta.value = old;
+    el.replaceWith(ta); ta.focus(); ta.select();
+    var done = false;
+    function finish(cancel) {
+      if (done) return; done = true;
+      var val = ta.value.trim();
+      if (cancel || val === old.trim()) { reloadCurrent(); return; }
+      if (!val) { toast('沟通内容不能为空', 'err'); reloadCurrent(); return; }
+      api('/api/communications/' + encodeURIComponent(cid), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: val }) })
+        .then(function () { toast('已保存'); reloadCurrent(); })
+        .catch(function (e) { toast(e.message, 'err'); reloadCurrent(); });
+    }
+    ta.addEventListener('blur', function () { finish(false); });
+    ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ta.blur(); } else if (e.key === 'Escape') { finish(true); } });
+  }
+  function editCommDate(cid, el) {
+    var cur = (el.textContent.indexOf('日期缺失') >= 0) ? '' : el.textContent.trim();
+    var inp = document.createElement('input'); inp.type = 'date'; inp.value = cur; inp.className = 'inline-input';
+    el.replaceWith(inp); inp.focus();
+    var done = false;
+    function finish(cancel) {
+      if (done) return; done = true;
+      if (cancel || inp.value === cur) { reloadCurrent(); return; }
+      api('/api/communications/' + encodeURIComponent(cid), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ communication_date: inp.value }) })
+        .then(function () { toast('已保存日期'); reloadCurrent(); })
+        .catch(function (e) { toast(e.message, 'err'); reloadCurrent(); });
+    }
+    inp.addEventListener('blur', function () { finish(false); });
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } else if (e.key === 'Escape') { finish(true); } });
   }
   async function toggleCustomer(id) {
     var row = $('#cdetail-' + id); if (!row) return;
@@ -835,7 +888,7 @@
     applyFilters: applyFilters, resetFilters: resetFilters, toggleGrade: toggleGrade, gotoPage: gotoPage,
     openCustomer: openCustomer, newCustomer: newCustomer, editCustomer: editCustomer, saveCustomer: saveCustomer, deleteCustomer: deleteCustomer,
     openAddComm: openAddComm, saveComm: saveComm, pickGrade: pickGrade, editComm: editComm, updateComm: updateComm, deleteComm: deleteComm,
-    toggleCustomer: toggleCustomer, reloadCurrent: reloadCurrent, toggleColPanel: toggleColPanel, setCol: setCol, resetCols: resetCols,
+    toggleCustomer: toggleCustomer, reloadCurrent: reloadCurrent, toggleColPanel: toggleColPanel, setCol: setCol, resetCols: resetCols, editField: editField, editCommInline: editCommInline, editCommDate: editCommDate,
     uploadAttach: uploadAttach, deleteAttach: deleteAttach, exportComms: exportComms, exportCustomerComms: exportCustomerComms,
     pickRuleGrade: pickRuleGrade, toggleRule: toggleRule, saveRules: saveRules,
     onFilePick: onFilePick, doImport: doImport, doExport: doExport, pickExp: pickExp, deleteBatch: deleteBatch,

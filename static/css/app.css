@@ -314,3 +314,14 @@ img{max-width:100%}
 .panel-tl .tl-item:nth-child(odd) .tl-body{background:#ffffff;border-color:#dde6f3}
 .panel-tl .tl-item:nth-child(even) .tl-body{background:#e8f0fd;border-color:#cfdcf3}
 .panel-tl .tl-body{border-width:1px;box-shadow:0 1px 3px #18283f08}
+/* ---- 点击即改 ---- */
+.editable{border-bottom:1px dashed #9db4d6;cursor:text;padding:0 2px;border-radius:3px}
+.editable:hover{background:#fff7e6;border-bottom-color:#f79009}
+.editable-comm{cursor:text;border-radius:4px;padding:1px 2px}
+.editable-comm:hover{background:#ffffff80;box-shadow:inset 0 0 0 1px #c9d8ef}
+.inline-input{width:100%;border:1px solid #b9cdfa;border-radius:6px;padding:4px 6px;font-size:12px;font-family:inherit;background:#fff;outline:none;box-shadow:0 0 0 2px #e6efff}
+.inline-textarea{width:100%;min-height:60px;border:1px solid #b9cdfa;border-radius:6px;padding:6px 8px;font-size:12px;line-height:1.5;font-family:inherit;resize:vertical;background:#fff;outline:none;box-shadow:0 0 0 2px #e6efff}
+/* 默认列斑马纹更浅 */
+.table tbody tr.cust-row.alt td{background:#fafbfd}
+/* 沟通记录去掉斑马纹，与客户信息同底色 */
+.panel-tl .tl-item:nth-child(odd) .tl-body,.panel-tl .tl-item:nth-child(even) .tl-body{background:transparent;border-color:#d3dff1;box-shadow:none}
