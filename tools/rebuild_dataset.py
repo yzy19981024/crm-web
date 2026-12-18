@@ -87,7 +87,7 @@ def _markers(text):
             clean.append((s, e, n)); last = e
     return clean
 
-def split_note(text):
+def _split_serial(text):
     text = "" if text is None else str(text)
     ms = _markers(text)
     if not ms:
@@ -102,6 +102,49 @@ def split_note(text):
         seg = text[e:end].strip()
         if seg:
             out.append((str(num), seg, "是"))
+    return out
+
+
+_DATE_RUN = re.compile(r"\d+")
+
+
+def _date_positions(s):
+    pos = []
+    for m in _DATE_RUN.finditer(s):
+        run = m.group()
+        if len(run) == 4:
+            mm, dd = int(run[:2]), int(run[2:])
+            if 1 <= mm <= 12 and 1 <= dd <= 31:
+                pos.append(m.start())
+    for m in re.finditer(r"\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}", s):
+        pos.append(m.start())
+    return sorted(set(pos))
+
+
+def split_by_dates(content):
+    """若一段备注里出现 ≥2 个日期(MMDD/完整日期)，按第二个及之后的日期前切分。内容原样保留。"""
+    pos = _date_positions(content)
+    if len(pos) <= 1:
+        return [content]
+    segs = []
+    prev = 0
+    for p in pos[1:]:
+        seg = content[prev:p].strip()
+        if seg:
+            segs.append(seg)
+        prev = p
+    seg = content[prev:].strip()
+    if seg:
+        segs.append(seg)
+    return segs or [content]
+
+
+def split_note(text):
+    out = []
+    for (rn, content, expl) in _split_serial(text):
+        for piece in split_by_dates(content):
+            if piece:
+                out.append((rn, piece, expl))
     return out
 
 
