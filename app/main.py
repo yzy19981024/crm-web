@@ -6,13 +6,13 @@ from fastapi.templating import Jinja2Templates
 
 from app.config import APP_NAME, APP_VERSION, DEFAULT_RECOMMEND_RULES, PROJECT_DIR
 from app.database import db, init_db
-from app.routes import admin, attachments, auth, customers, dashboard, exports, imports, recommend, reports
+from app.routes import admin, attachments, auth, backup, customers, dashboard, exports, imports, recommend, reports
 
 app = FastAPI(title=APP_NAME, version=APP_VERSION)
 app.mount("/static", StaticFiles(directory=str(PROJECT_DIR / "static")), name="static")
 templates = Jinja2Templates(directory=str(PROJECT_DIR / "templates"))
 
-for r in (auth, customers, dashboard, recommend, imports, admin, attachments, exports, reports):
+for r in (auth, customers, dashboard, recommend, imports, admin, attachments, exports, reports, backup):
     app.include_router(r.router)
 
 

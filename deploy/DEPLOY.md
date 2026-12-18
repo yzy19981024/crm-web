@@ -104,3 +104,20 @@ sudo nginx -t && sudo systemctl reload nginx
 # 每天 2:00 备份数据库与附件
 0 2 * * * cd /opt/crm_app && mkdir -p backups && tar czf backups/crm_$(date +\%F).tgz data/crm.db data/uploads
 ```
+
+---
+
+## 每日自动备份
+
+服务器已配置 **systemd timer**（比 cron 更可靠）：每天 02:00 执行 `scripts/backup.sh`，对 SQLite 做一致性快照并打包附件，保留最近 14 份，存于 `/opt/crm_app/backups/`。
+
+- 安装：
+  ```bash
+  sudo cp deploy/crm-backup.service deploy/crm-backup.timer /etc/systemd/system/
+  sudo systemctl daemon-reload
+  sudo systemctl enable --now crm-backup.timer
+  sudo systemctl start crm-backup.service   # 立即跑一次
+  ```
+- 查看：`systemctl list-timers crm-backup.timer`、`ls -lh /opt/crm_app/backups/`
+- 也可在网页「管理员 → 数据备份」里**一键备份 / 下载到本地 / 删除**。
+- 若服务器有 cron，也可用：`0 2 * * * /opt/crm_app/scripts/backup.sh >> /opt/crm_app/backups/backup.log 2>&1`

@@ -34,6 +34,7 @@
     });
   }
   function fmt(v) { return (v === null || v === undefined || v === '') ? '—' : esc(v); }
+  function fmtSize(b) { if (!b) return '0'; b = Number(b); var u = ['B', 'KB', 'MB', 'GB']; var i = 0; while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; } return (Math.round(b * 10) / 10) + u[i]; }
   function short(s, n) { s = s || ''; return s.length > n ? s.slice(0, n) + '…' : s; }
   function gp(g) { g = (g || 'C').toUpperCase(); return '<span class="gpill ' + g + '">' + g + ' 级</span>'; }
   function dt(s) { return s ? String(s).replace('T', ' ') : '—'; }
@@ -104,8 +105,16 @@
     var recRows = (d.recommend_top || []).map(function (r) {
       return '<tr><td class="cname">' + esc(short(r.customer_name, 22)) + '</td><td>' + fmt(r.province) + ' ' + fmt(r.city) + '</td><td>' + gp(r.grade) + '</td><td>' + fmt(r.last_communication_date) + '</td><td><b style="color:#e5484d">' + (r.gap_days == null ? '—' : r.gap_days) + '</b> 天</td></tr>';
     }).join('') || '<tr><td colspan="5" class="empty">暂无推荐</td></tr>';
-
-    el.innerHTML =
+    var backupBanner = '';
+    if (USER.role === 'admin') {
+      try {
+        var bk = await api('/api/admin/backups'); var latest = bk.latest;
+        var stale = true, txt = '尚未创建备份';
+        if (latest) { var ageH = (Date.now() / 1000 - latest.mtime) / 3600; stale = ageH > 24; txt = '最近备份 ' + new Date(latest.mtime * 1000).toLocaleString() + '（' + fmtSize(latest.size) + '）'; }
+        backupBanner = '<div class="backup-banner ' + (stale ? 'warn' : 'ok') + '">💾 数据备份：' + txt + ' · 建议每日下载到本地保存 · <button class="link" onclick="App.nav(\'admin\');App.adminTab(\'backups\')">前往数据备份 →</button></div>';
+      } catch (e) {}
+    }
+    el.innerHTML = backupBanner +
       '<div class="kpis">' +
         kpi('#eaf0fe', '#2463eb', 'users', d.total_customers, '客户总数', '我的客户', '#12b76a') +
         kpi('#f1eefe', '#7a5af8', 'phone', d.total_communications, '沟通记录总数', '覆盖 ' + (d.total_customers - d.no_comm_customers) + ' 位客户', '#12b76a') +
@@ -600,11 +609,12 @@
     if (USER.role !== 'admin') { nav('dashboard'); return; }
     var el = $('#view-admin');
     var tabs = '<div class="tabs">' +
-      tabBtn('users', '用户管理', state.adminTab) + tabBtn('batches', '导入批次', state.adminTab) + tabBtn('settings', '系统设置', state.adminTab) + tabBtn('logs', '操作日志', state.adminTab) + '</div>';
+      tabBtn('users', '用户管理', state.adminTab) + tabBtn('batches', '导入批次', state.adminTab) + tabBtn('settings', '系统设置', state.adminTab) + tabBtn('backups', '数据备份', state.adminTab) + tabBtn('logs', '操作日志', state.adminTab) + '</div>';
     el.innerHTML = tabs + '<div id="adminBody"><div class="empty">加载中…</div></div>';
     if (state.adminTab === 'users') await adminUsers();
     else if (state.adminTab === 'batches') await adminBatches();
     else if (state.adminTab === 'settings') await adminSettings();
+    else if (state.adminTab === 'backups') await adminBackups();
     else await adminLogs();
   }
   function tabBtn(k, label, cur) { return '<button class="tab ' + (cur === k ? 'on' : '') + '" onclick="App.adminTab(\'' + k + '\')">' + label + '</button>'; }
@@ -689,6 +699,27 @@
       '<button class="btn" style="width:100%;justify-content:center;margin-top:12px" onclick="App.saveRules()">保存规则</button></div></div>' +
       '<div class="card"><div class="card-h"><b>系统信息</b></div><div class="card-b"><div class="kv"><div class="k">数据备份</div><div class="v">建议定期备份 data/crm.db</div></div><div class="kv"><div class="k">模板下载</div><div class="v"><a href="/api/template?mode=two_sheet">两Sheet模板</a> · <a href="/api/template?mode=wide">宽表模板</a></div></div><div class="kv" style="border:0"><div class="k">技术栈</div><div class="v">FastAPI + SQLite + OpenPyXL</div></div></div></div></div>';
   }
+  async function adminBackups() {
+    var body = $('#adminBody'); var d;
+    try { d = await api('/api/admin/backups'); } catch (e) { body.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
+    var items = d.items || [];
+    var latestAge = items.length ? (Date.now() / 1000 - items[0].mtime) / 3600 : null;
+    var warn = (!items.length) || latestAge > 24;
+    var rows = items.map(function (b) {
+      return '<tr><td>' + esc(b.name) + '</td><td>' + fmtSize(b.size) + '</td><td class="mini">' + new Date(b.mtime * 1000).toLocaleString() + '</td>' +
+        '<td><div class="rowact"><a class="btn sm" href="/api/admin/backups/' + encodeURIComponent(b.name) + '">下载到本地</a>' +
+        '<button class="btn danger sm" onclick="App.deleteBackup(\'' + b.name + '\')">删除</button></div></td></tr>';
+    }).join('') || '<tr><td colspan="4" class="empty">暂无备份</td></tr>';
+    body.innerHTML =
+      '<div class="backup-banner ' + (warn ? 'warn' : 'ok') + '">' + (warn ? '⚠️ 建议立即备份并下载到本地保存。' : '✅ 备份正常。') +
+        ' 服务器每日 02:00 自动备份（保留最近 ' + d.keep + ' 份），建议定期把备份文件下载到本机。</div>' +
+      '<div class="card"><div class="card-h"><b>数据备份文件</b><span class="sub">目录：' + esc(d.dir) + '</span>' +
+        '<button class="btn sm" onclick="App.createBackup()">＋ 立即备份</button></div>' +
+      '<div class="card-b" style="padding:0"><div class="table-wrap"><table class="table"><thead><tr><th>备份文件</th><th>大小</th><th>时间</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div></div></div>';
+  }
+  async function createBackup() { try { var d = await api('/api/admin/backups', { method: 'POST' }); toast('已创建备份：' + d.name); adminBackups(); } catch (e) { toast(e.message, 'err'); } }
+  async function deleteBackup(name) { if (!confirm('删除该备份文件？')) return; try { await api('/api/admin/backups/' + encodeURIComponent(name), { method: 'DELETE' }); toast('已删除'); adminBackups(); } catch (e) { toast(e.message, 'err'); } }
+
   async function adminLogs() {
     var body = $('#adminBody'); var d;
     try { d = await api('/api/admin/logs'); } catch (e) { body.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
@@ -776,7 +807,7 @@
     pickRuleGrade: pickRuleGrade, toggleRule: toggleRule, saveRules: saveRules,
     onFilePick: onFilePick, doImport: doImport, doExport: doExport, pickExp: pickExp, deleteBatch: deleteBatch,
     adminTab: adminTab, addUser: addUser, saveUser: saveUser, editUser: editUser, updateUser: updateUser, resetPwd: resetPwd, toggleUser: toggleUser, delUser: delUser, deleteBatch2: deleteBatch2,
-    closeModal: closeModal
+    closeModal: closeModal, createBackup: createBackup, deleteBackup: deleteBackup
   };
 
   // 初始化

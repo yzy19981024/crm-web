@@ -50,6 +50,10 @@ def main():
         page.evaluate("var b=document.querySelector('#view-customers .cname-btn'); if(b) b.click();")
         page.wait_for_timeout(1300)
         shot(page, "03b_customers_expanded")
+        # 管理员-数据备份页
+        page.evaluate("App.nav('admin'); App.adminTab('backups')")
+        page.wait_for_timeout(1200)
+        shot(page, "07b_admin_backup")
         # 详情页（自动打开新增沟通弹窗）
         page.evaluate("App.openCustomer('C000005', true)")
         page.wait_for_timeout(1400)

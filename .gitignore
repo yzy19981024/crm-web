@@ -14,3 +14,5 @@ imports/*
 .DS_Store
 .pytest_cache/
 *.log
+
+backups/

@@ -291,3 +291,8 @@ img{max-width:100%}
 .pgrid .kv{border-bottom:1px dashed #edf0f6}
 .panel-tl{margin-top:10px;padding-top:8px;border-top:1px solid #eef1f6}
 .cname-btn{font-weight:600;font-size:13px}
+/* ---- 数据备份提醒 ---- */
+.backup-banner{margin-bottom:14px;padding:10px 14px;border-radius:10px;font-size:12.5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.backup-banner.warn{background:#fff4e5;border:1px solid #f7c98a;color:#b25e00}
+.backup-banner.ok{background:#eafaf3;border:1px solid #b7e7d0;color:#0f7b4f}
+.backup-banner .link{font-weight:600}

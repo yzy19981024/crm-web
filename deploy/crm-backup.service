@@ -1,0 +1,6 @@
+[Unit]
+Description=CRM daily backup (SQLite snapshot + uploads)
+
+[Service]
+Type=oneshot
+ExecStart=/opt/crm_app/scripts/backup.sh
