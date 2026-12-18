@@ -148,10 +148,48 @@
     return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (p[name] || '') + '</svg>';
   }
 
+  /* ---------------- 列显示选项 ---------------- */
+  var COLS = [
+    { key: 'name', label: '客户联系人', def: true },
+    { key: 'unit', label: '客户单位', def: false },
+    { key: 'data_source', label: '数据源', def: false },
+    { key: 'region', label: '省市', def: true },
+    { key: 'phone', label: '联系电话', def: true },
+    { key: 'grade', label: '分级', def: true },
+    { key: 'comm', label: '沟通次数', def: true },
+    { key: 'last', label: '最近沟通', def: true }
+  ];
+  function defaultCols() { var o = {}; COLS.forEach(function (c) { o[c.key] = c.def; }); return o; }
+  function loadCols() {
+    try { var raw = localStorage.getItem('crm_cols'); if (raw) { var o = JSON.parse(raw), d = defaultCols(); COLS.forEach(function (c) { if (typeof o[c.key] === 'boolean') d[c.key] = o[c.key]; }); return d; } } catch (e) {}
+    return defaultCols();
+  }
+  function saveCols() { try { localStorage.setItem('crm_cols', JSON.stringify(state.cols)); } catch (e) {} }
+  function colPanelHTML() {
+    return '<span class="mini muted" style="margin-right:4px">显示列：</span>' + COLS.map(function (c) {
+      return '<label class="colchk"><input type="checkbox" ' + (state.cols[c.key] ? 'checked' : '') + ' onchange="App.setCol(\'' + c.key + '\',this.checked)"> ' + c.label + '</label>';
+    }).join('') + '<button class="btn soft sm" onclick="App.resetCols()" style="margin-left:auto">恢复默认显示</button>';
+  }
+  function colCell(key, r) {
+    if (key === 'name') return '<button class="link cname-btn" onclick="App.toggleCustomer(\'' + r.customer_id + '\')">' + esc(short(r.customer_name, 20)) + '</button><div class="mini muted">' + esc(r.customer_id) + '</div>';
+    if (key === 'unit') return '<span class="mini">' + esc(short(r.customer_unit || '—', 30)) + '</span>';
+    if (key === 'data_source') return '<span class="mini">' + esc(r.data_source || '—') + '</span>';
+    if (key === 'region') return '<span class="mini">' + esc((r.province || '—') + ' · ' + (r.city || '未填')) + '</span>';
+    if (key === 'phone') return '<span class="mini">' + esc(r.phone_raw || '—') + '</span>';
+    if (key === 'grade') return gp(r.grade);
+    if (key === 'comm') return '<span class="pill">' + r.communication_count + ' 次</span>';
+    if (key === 'last') return '<span class="mini">' + (r.last_communication_date ? esc(r.last_communication_date) : '<span class="date-missing">日期缺失</span>') + '</span>';
+    return '';
+  }
+  function toggleColPanel() { var p = $('#colPanel'); if (p) p.classList.toggle('hidden'); }
+  function setCol(k, v) { state.cols[k] = v; saveCols(); loadCustomers(); }
+  function resetCols() { state.cols = defaultCols(); saveCols(); renderCustomers(); }
+
   /* ---------------- 客户列表 ---------------- */
   async function renderCustomers() {
     var el = $('#view-customers');
     el.innerHTML = '<div class="empty">加载中…</div>';
+    if (!state.cols) state.cols = loadCols();
     if (!state.meta) { try { state.meta = await api('/api/customers/meta'); } catch (e) { state.meta = { provinces: [], cities: [], sources: [], grades: {} }; } }
     var m = state.meta, f = state.filters;
     var provOpts = '<option value="">全部省份</option>' + m.provinces.map(function (p) { return '<option ' + (f.province === p ? 'selected' : '') + '>' + esc(p) + '</option>'; }).join('');
@@ -168,7 +206,9 @@
         '<button class="btn ghost" onclick="App.nav(\'import\')">导入</button>' +
         '<button class="btn ghost" onclick="App.nav(\'import\')">导出</button>' +
         '<button class="btn ghost" onclick="App.exportComms()">导出沟通记录</button>' +
+        '<button class="btn ghost" onclick="App.toggleColPanel()">⚙ 显示选项</button>' +
       '</div>' +
+      '<div class="col-panel hidden" id="colPanel">' + colPanelHTML() + '</div>' +
       '<div class="filterbar">' +
         '<div class="fld"><label>省份</label><select id="fProvince" onchange="App.applyFilters()">' + provOpts + '</select></div>' +
         '<div class="fld"><label>城市</label><select id="fCity" onchange="App.applyFilters()">' + cityOpts + '</select></div>' +
@@ -198,28 +238,21 @@
     state.total = d.total;
     $('#custMeta').innerHTML = '<b style="color:#28374a">共 ' + d.total + ' 位客户</b><span>· 第 ' + d.page + ' 页 · 每页 ' + d.size + ' 条 · 按' + ({ grade: '客户分级', days: '最近沟通', comm: '沟通次数', name: '名称' }[state.filters.sort] || '分级') + '排序</span>';
     if (!d.items.length) { tbl.innerHTML = '<div class="empty">没有符合条件的客户</div>'; $('#custPager').innerHTML = ''; return; }
-    var rows = d.items.map(function (r) {
-      var pc = (r.province || '—') + ' · ' + (r.city || '未填');
-      var last = r.last_communication_date ? esc(r.last_communication_date) : '<span class="date-missing">日期缺失</span>';
-      var owner = (USER.role === 'admin' && r.owner_name) ? ' · ' + esc(r.owner_name) : '';
-      return '<tr class="cust-row" id="crow-' + r.customer_id + '">' +
-        '<td><button class="link cname-btn" onclick="App.toggleCustomer(\'' + r.customer_id + '\')">' + esc(short(r.customer_name, 20)) + '</button>' +
-          '<div class="mini muted">' + esc(short(r.customer_unit || '', 26)) + '</div>' +
-          '<div class="mini muted">' + esc(r.customer_id) + owner + '</div></td>' +
-        '<td class="mini">' + esc(r.data_source || '—') + '</td>' +
-        '<td class="mini">' + esc(pc) + '</td>' +
-        '<td class="mini">' + esc(r.phone_raw || '—') + '</td>' +
-        '<td>' + gp(r.grade) + '</td>' +
-        '<td><span class="pill">' + r.communication_count + ' 次</span></td>' +
-        '<td class="mini">' + last + '</td>' +
+    var visible = COLS.filter(function (c) { return state.cols[c.key]; });
+    var colCount = visible.length + 1;
+    var rows = d.items.map(function (r, idx) {
+      var alt = (idx % 2 === 1) ? ' alt' : '';
+      var tds = visible.map(function (c) { return '<td>' + colCell(c.key, r) + '</td>'; }).join('');
+      return '<tr class="cust-row' + alt + '" id="crow-' + r.customer_id + '">' + tds +
         '<td><div class="rowact">' +
           '<button class="btn soft sm" onclick="App.toggleCustomer(\'' + r.customer_id + '\')">展开/收起</button>' +
           '<button class="btn ghost sm" onclick="App.editCustomer(\'' + r.customer_id + '\')">编辑</button>' +
           '<button class="btn danger sm" onclick="App.deleteCustomer(\'' + r.customer_id + '\')">删除</button>' +
         '</div></td></tr>' +
-        '<tr class="cust-detail hidden" id="cdetail-' + r.customer_id + '"><td colspan="8"><div class="cust-panel" id="cpanel-' + r.customer_id + '"><div class="empty">加载中…</div></div></td></tr>';
+        '<tr class="cust-detail hidden' + alt + '" id="cdetail-' + r.customer_id + '"><td colspan="' + colCount + '"><div class="cust-panel" id="cpanel-' + r.customer_id + '"><div class="empty">加载中…</div></div></td></tr>';
     }).join('');
-    tbl.innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>客户(联系人) / 单位</th><th>数据源</th><th>省市</th><th>联系电话</th><th>分级</th><th>沟通次数</th><th>最近沟通</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    var ths = visible.map(function (c) { return '<th>' + c.label + '</th>'; }).join('') + '<th>操作</th>';
+    tbl.innerHTML = '<div class="table-wrap"><table class="table"><thead><tr>' + ths + '</tr></thead><tbody>' + rows + '</tbody></table></div>';
     renderPager(d.total, d.page, d.size);
     if (state.expandedId) { var eid = state.expandedId; state.expandedId = null; toggleCustomer(eid); }
   }
@@ -802,7 +835,7 @@
     applyFilters: applyFilters, resetFilters: resetFilters, toggleGrade: toggleGrade, gotoPage: gotoPage,
     openCustomer: openCustomer, newCustomer: newCustomer, editCustomer: editCustomer, saveCustomer: saveCustomer, deleteCustomer: deleteCustomer,
     openAddComm: openAddComm, saveComm: saveComm, pickGrade: pickGrade, editComm: editComm, updateComm: updateComm, deleteComm: deleteComm,
-    toggleCustomer: toggleCustomer, reloadCurrent: reloadCurrent,
+    toggleCustomer: toggleCustomer, reloadCurrent: reloadCurrent, toggleColPanel: toggleColPanel, setCol: setCol, resetCols: resetCols,
     uploadAttach: uploadAttach, deleteAttach: deleteAttach, exportComms: exportComms, exportCustomerComms: exportCustomerComms,
     pickRuleGrade: pickRuleGrade, toggleRule: toggleRule, saveRules: saveRules,
     onFilePick: onFilePick, doImport: doImport, doExport: doExport, pickExp: pickExp, deleteBatch: deleteBatch,
