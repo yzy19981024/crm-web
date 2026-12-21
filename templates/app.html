@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#18283f">
 <title>{{ app_name }}</title>
-<link rel="stylesheet" href="/static/css/app.css?v=2026122114">
+<link rel="stylesheet" href="/static/css/app.css?v=2026122115">
 </head>
 <body>
 <div class="layout">
@@ -43,14 +43,14 @@
       <button class="menu-btn" onclick="App.toggleSidebar()" aria-label="菜单">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
       </button>
-      <div><div class="tb-title" id="pageTitle">工作台</div><div class="tb-sub" id="pageSub">客户电联辅助系统 · 数据总览</div></div>
+      <div class="tabbar" id="tabbar"></div>
+      <div class="hidden" aria-hidden="true"><span id="pageTitle"></span><span id="pageSub"></span></div>
       <form class="tb-search" onsubmit="App.globalSearch(event)">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
         <input id="globalSearch" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="全库搜索：客户名称 / 地址 / 联系人 / 电话 / 沟通内容">
       </form>
       <div class="tb-user"><div class="ava" id="topAva">管</div><div><b id="topName">{{ user.display_name }}</b><span id="topRole">{{ user.username }}</span></div></div>
     </div>
-    <div class="tabbar" id="tabbar"></div>
     <div class="content">
       <section id="view-dashboard" class="view"></section>
       <section id="view-customers" class="view hidden"></section>
@@ -65,6 +65,6 @@
 <div class="toastbox" id="toastbox"></div>
 <div id="modalRoot"></div>
 <script>window.__USER__ = {{ user | tojson }};</script>
-<script src="/static/js/app.js?v=2026122114"></script>
+<script src="/static/js/app.js?v=2026122115"></script>
 </body>
 </html>

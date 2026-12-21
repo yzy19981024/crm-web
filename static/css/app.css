@@ -374,3 +374,15 @@ img{max-width:100%}
 .tag-pick{cursor:pointer;user-select:none}
 .tag-pick.on{background:#eafaf3;border-color:#b7e7d0;color:#0f7b4f;font-weight:700}
 .tagrow{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+
+/* 顶栏内置标签栏 */
+.topbar{height:auto;min-height:58px;padding:6px 16px;gap:12px;align-items:center}
+.topbar .tabbar{display:flex;align-items:center;gap:4px;background:none;border:0;padding:0;min-height:0;flex:1;min-width:0;overflow-x:auto}
+.topbar .vtab{border:1px solid var(--line);border-radius:8px;background:#f4f6f9;padding:6px 10px;font-size:12px}
+.topbar .vtab.on{background:#eaf0fe;border-color:#b9cdfa;color:var(--blue);font-weight:700;box-shadow:none}
+.topbar .tb-search{margin-left:auto;flex:0 1 320px}
+/* 行内提示 */
+.row-toggle-tip{font-size:10.5px;color:#9aa6ba;white-space:nowrap}
+.cust-row{cursor:pointer}
+/* 报表柱状图数值 */
+.bar-val{font-size:10.5px;font-weight:700;color:#2463eb;margin-bottom:2px}

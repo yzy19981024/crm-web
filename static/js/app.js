@@ -80,7 +80,16 @@
   var TABS = [];
   function nav(view) {
     if (view === 'admin' && USER.role !== 'admin') { toast('需要管理员权限', 'err'); return; }
-    if (TABS.indexOf(view) < 0) TABS.push(view);
+    if (TABS.indexOf(view) < 0) {
+      if (!tabFits(view)) {
+        openModal('<div class="modal-h"><div><b>标签数量已达上限</b><div class="sub">再开新标签会挤压搜索框</div></div><button class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
+          '<div class="modal-b"><div class="mfld full"><label>请先关闭一个不用的标签</label><div class="tagrow">' +
+          TABS.map(function (v) { return '<span class="tag-chip tag-pick" onclick="App.closeTab(\'' + v + '\');App.nav(\'' + view + '\');App.closeModal()">' + esc((TITLES[v] || [v])[0]) + ' ×</span>'; }).join('') +
+          '</div></div></div><div class="modal-f"><button class="btn ghost" onclick="App.closeModal()">知道了</button></div>');
+        return;
+      }
+      TABS.push(view);
+    }
     state.currentView = view;
     renderTabbar();
     $$('.nav-item[data-view]').forEach(function (b) { b.classList.toggle('active', b.dataset.view === view); });
@@ -95,13 +104,24 @@
     else if (view === 'import') renderImport();
     else if (view === 'admin') renderAdmin();
   }
+  function tabFits(view) {
+    var bar = $('#tabbar'); if (!bar) return true;
+    var probe = document.createElement('span');
+    probe.className = 'vtab';
+    probe.style.visibility = 'hidden';
+    probe.textContent = (TITLES[view] || [view])[0] + '×';
+    bar.appendChild(probe);
+    var fits = bar.scrollWidth <= bar.clientWidth + 2;
+    probe.remove();
+    return fits;
+  }
   function renderTabbar() {
     var bar = $('#tabbar'); if (!bar) return null;
     bar.innerHTML = TABS.map(function (v) {
       var t = (TITLES[v] || [v])[0];
       return '<span class="vtab ' + (state.currentView === v ? 'on' : '') + '" onclick="App.nav(\'' + v + '\')">' + esc(t) +
         '<button class="x" title="关闭标签" onclick="event.stopPropagation();App.closeTab(\'' + v + '\')">×</button></span>';
-    }).join('') + '<span class="vtab add" title="新建标签" onclick="App.nav(\'' + (state.currentView || 'dashboard') + '\')">＋</span>';
+    }).join('');
     return bar;
   }
   function closeTab(view) {
@@ -269,13 +289,8 @@
     var rows = items.map(function (r, idx) {
       var alt = (idx % 2 === 1) ? ' alt' : '';
       var tds = visible.map(function (c) { return '<td>' + colCell(c.key, r) + '</td>'; }).join('');
-      return '<tr class="cust-row' + alt + '" id="crow-' + r.customer_id + '">' + tds +
-        '<td><div class="rowact">' +
-          '<button class="btn soft sm" onclick="App.toggleCustomer(\'' + r.customer_id + '\')">展开/收起</button>' +
-          '<button class="btn ghost sm" onclick="App.copyCustomer(\'' + r.customer_id + '\')">复制</button>' +
-          '<button class="btn ghost sm" onclick="App.editCustomer(\'' + r.customer_id + '\')">编辑</button>' +
-          '<button class="btn danger sm" onclick="App.deleteCustomer(\'' + r.customer_id + '\')">删除</button>' +
-        '</div></td></tr>' +
+      return '<tr class="cust-row' + alt + '" id="crow-' + r.customer_id + '" onclick="App.rowToggle(\'' + r.customer_id + '\', event)">' + tds +
+        '<td><span class="row-toggle-tip">点击行展开 ▾</span></td></tr>' +
         '<tr class="cust-detail hidden' + alt + '" id="cdetail-' + r.customer_id + '"><td colspan="' + colCount + '"><div class="cust-panel" id="cpanel-' + r.customer_id + '"><div class="empty">加载中…</div></div></td></tr>';
     }).join('');
     var ths = visible.map(function (c) { return '<th>' + c.label + '</th>'; }).join('') + '<th>操作</th>';
@@ -451,7 +466,6 @@
       return '<div class="tl-item"><div class="tl-top"><span class="tl-round">第 ' + m.round_number + ' 轮</span>' +
         '<span class="tl-date"><span class="editable" title="点击修改日期" onclick="App.editCommDate(\'' + m.communication_id + '\', this)">' + (m.communication_date ? esc(m.communication_date) : '日期缺失') + '</span>' + miss + '</span>' + ga +
         '<span style="margin-left:auto;display:flex;gap:5px"><button class="btn ghost sm" onclick="App.uploadAttach(\'' + m.communication_id + '\')">附件</button>' +
-        '<button class="btn ghost sm" onclick="App.editComm(\'' + m.communication_id + '\')">编辑</button>' +
         '<button class="btn danger sm" onclick="App.deleteComm(\'' + m.communication_id + '\')">删除</button></span></div>' +
         '<div class="tl-body"><div class="editable-comm" title="点击修改内容" onclick="App.editCommInline(\'' + m.communication_id + '\', this)">' + esc(m.content || '（空）') + '</div>' + (m.contact_result ? '<div class="mini muted" style="margin-top:4px">通话结果：' + esc(m.contact_result) + (m.next_follow_up_date ? ' · 下次跟进：' + esc(m.next_follow_up_date) : '') + '</div>' : '') + attChips(m) + '</div></div>';
     }).join('') || '<div class="empty">暂无沟通记录</div>';
@@ -583,6 +597,11 @@
     if ($('#recTable')) renderRecommend();
     else if ($('#custTable')) loadCustomers();
     else reloadCurrent();
+  }
+  function rowToggle(id, ev) {
+    var t = ev && ev.target;
+    if (t && t.closest && t.closest('button,a,input,select,textarea,.editable,.gpill-select')) return;
+    toggleCustomer(id);
   }
   async function toggleCustomer(id) {
     var row = $('#cdetail-' + id); if (!row) return;
@@ -1029,7 +1048,7 @@
     function bars(list) {
       if (!list || !list.length) return '<div class="empty">暂无数据</div>';
       var max = Math.max.apply(null, list.map(function (x) { return x.v; }).concat([1]));
-      return list.map(function (x) { var h = Math.max(6, Math.round(x.v / max * 140)); return '<div class="bar"><i style="height:' + h + 'px"></i><em>' + esc(String(x.k).slice(-2)) + '</em></div>'; }).join('');
+      return list.map(function (x) { var h = Math.max(6, Math.round(x.v / max * 140)); return '<div class="bar"><span class="bar-val">' + x.v + '</span><i style="height:' + h + 'px"></i><em>' + esc(String(x.k).slice(-2)) + '</em></div>'; }).join('');
     }
     var g = {}; (d.grade || []).forEach(function (x) { g[x.k] = x.v; });
     var tot = (d.grade || []).reduce(function (s, x) { return s + x.v; }, 0);
@@ -1067,7 +1086,7 @@
     applyFilters: applyFilters, resetFilters: resetFilters, toggleGrade: toggleGrade, gotoPage: gotoPage,
     openCustomer: openCustomer, newCustomer: newCustomer, editCustomer: editCustomer, saveCustomer: saveCustomer, deleteCustomer: deleteCustomer,
     openAddComm: openAddComm, saveComm: saveComm, pickGrade: pickGrade, editComm: editComm, updateComm: updateComm, deleteComm: deleteComm,
-    toggleCustomer: toggleCustomer, reloadCurrent: reloadCurrent, toggleColPanel: toggleColPanel, setCol: setCol, resetCols: resetCols, editField: editField, editCommInline: editCommInline, editCommDate: editCommDate, editGrade: editGrade, saveGrade: saveGrade, editTags: editTags, saveTags: saveTags, copyCustomer: copyCustomer,
+    toggleCustomer: toggleCustomer, reloadCurrent: reloadCurrent, toggleColPanel: toggleColPanel, setCol: setCol, resetCols: resetCols, editField: editField, editCommInline: editCommInline, editCommDate: editCommDate, editGrade: editGrade, saveGrade: saveGrade, editTags: editTags, saveTags: saveTags, copyCustomer: copyCustomer, rowToggle: rowToggle,
     uploadAttach: uploadAttach, deleteAttach: deleteAttach, exportComms: exportComms, exportCustomerComms: exportCustomerComms,
     pickRuleGrade: pickRuleGrade, toggleRule: toggleRule, saveRules: saveRules,
     onFilePick: onFilePick, doImport: doImport, doExport: doExport, pickExp: pickExp, deleteBatch: deleteBatch,
