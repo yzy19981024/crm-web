@@ -386,11 +386,3 @@ img{max-width:100%}
 .cust-row{cursor:pointer}
 /* 报表柱状图数值 */
 .bar-val{font-size:10.5px;font-weight:700;color:#2463eb;margin-bottom:2px}
-/* 报表顶部联系客户板块 */
-.contact-card{display:flex;align-items:center;gap:14px;background:#fff;border:1px solid var(--line);border-radius:13px;
-  padding:16px 18px;cursor:pointer;box-shadow:var(--shadow);transition:.15s}
-.contact-card:hover{border-color:#b9cdfa;box-shadow:0 6px 18px #2463eb1f;transform:translateY(-1px)}
-.contact-card .cc-ico{width:46px;height:46px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex:0 0 46px}
-.contact-card .cc-v{font-size:26px;font-weight:800;color:#16233a;line-height:1}
-.contact-card .cc-l{font-size:12.5px;color:#51607a;margin-top:5px;font-weight:600}
-.contact-card .cc-d{font-size:11px;color:#2463eb;margin-top:4px}

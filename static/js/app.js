@@ -1063,17 +1063,17 @@
     var donut = 'background:conic-gradient(#e5484d 0 ' + pa + '%,#f79009 ' + pa + '% ' + (pa + pb) + '%,#2463eb ' + (pa + pb) + '% ' + (pa + pb + pc) + '%,#c7cfdb ' + (pa + pb + pc) + '% 100%)';
     var top = (d.top_customers || []).map(function (r) { return '<tr><td><button class="link" onclick="App.openCustomer(\'' + r.customer_id + '\')">' + esc(short(r.customer_name, 20)) + '</button></td><td>' + gp(r.grade) + '</td><td>' + r.v + ' 次</td></tr>'; }).join('') || '<tr><td colspan="3" class="empty">暂无</td></tr>';
     el.innerHTML =
-      '<div class="grid2" style="margin-bottom:14px">' +
-        '<div class="contact-card" onclick="App.exportContacted(\'today\')" title="点击下载今日联系客户的标准导出表">' +
-          '<div class="cc-ico" style="background:#eaf0fe;color:#2463eb">' + iconSvg('calendar') + '</div>' +
-          '<div class="cc-body"><div class="cc-v">' + (d.today_contacted || 0) + '</div>' +
-            '<div class="cc-l">今日联系的客户（' + esc(d.today || '') + '）</div>' +
-            '<div class="cc-d">点击下载「今日联系客户」标准导出表 ⬇</div></div></div>' +
-        '<div class="contact-card" onclick="App.exportContacted(\'month\')" title="点击下载本月联系客户的标准导出表">' +
-          '<div class="cc-ico" style="background:#f1eefe;color:#7a5af8">' + iconSvg('chart') + '</div>' +
-          '<div class="cc-body"><div class="cc-v">' + (d.month_contacted || 0) + '</div>' +
-            '<div class="cc-l">本月联系的客户（' + esc(d.month || '') + '）</div>' +
-            '<div class="cc-d">点击下载「本月联系客户」标准导出表 ⬇</div></div></div>' +
+      '<div class="kpis" style="margin-bottom:14px">' +
+        '<div class="kpi"><div class="ico" style="background:#eaf0fe;color:#2463eb">' + iconSvg('calendar') + '</div>' +
+          '<div style="flex:1;min-width:0"><div class="v">' + (d.today_contacted || 0) + '</div>' +
+            '<div class="l">今日联系的客户（' + esc(d.today || '') + '）</div>' +
+            '<div class="d" style="color:#2463eb">当天有沟通记录</div></div>' +
+          '<button class="btn sm" onclick="App.exportContacted(\'today\')">下载</button></div>' +
+        '<div class="kpi"><div class="ico" style="background:#f1eefe;color:#7a5af8">' + iconSvg('chart') + '</div>' +
+          '<div style="flex:1;min-width:0"><div class="v">' + (d.month_contacted || 0) + '</div>' +
+            '<div class="l">本月联系的客户（' + esc(d.month || '') + '）</div>' +
+            '<div class="d" style="color:#7a5af8">当月有沟通记录</div></div>' +
+          '<button class="btn sm" onclick="App.exportContacted(\'month\')">下载</button></div>' +
       '</div>' +
       '<div class="kpis" style="margin-bottom:14px">' +
         kpi('#eaf0fe', '#2463eb', 'users', d.kpis.total_customers, '客户总数', '在库客户', '#2463eb') +
