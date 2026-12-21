@@ -87,6 +87,7 @@ def export_communications(scope: str = "all", keyword: str = "", province: str =
 def export_standard(scope: str = "all", keyword: str = "", province: str = "", city: str = "",
                     source: str = "", data_source: str = "", grades: str = "", date_from: str = "",
                     date_to: str = "", comm_min: str = "", comm_max: str = "",
+                    contacted_on: str = "", contacted_month: str = "",
                     user=Depends(get_current_user)):
     """标准导出：按客户合并沟通记录。
 
@@ -101,6 +102,10 @@ def export_standard(scope: str = "all", keyword: str = "", province: str = "", c
     filters = dict(keyword=keyword, province=province, city=city, source=source, data_source=data_source,
                    grades=grades, date_from=date_from, date_to=date_to, comm_min=comm_min,
                    comm_max=comm_max, page=1, size=100000)
+    if contacted_on:
+        filters["contacted_on"] = contacted_on
+    if contacted_month:
+        filters["contacted_month"] = contacted_month
     with db() as conn:
         cust_rows, _ = query_customers(conn, user, filters)
         ids = [r["customer_id"] for r in cust_rows]

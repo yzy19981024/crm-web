@@ -92,6 +92,12 @@ def query_customers(conn, user, f):
         where.append("c.communication_count >= ?"); params.append(int(f["comm_min"]))
     if f.get("comm_max") not in (None, ""):
         where.append("c.communication_count <= ?"); params.append(int(f["comm_max"]))
+    if f.get("contacted_on"):
+        where.append("EXISTS(SELECT 1 FROM communications m WHERE m.customer_id=c.customer_id AND m.communication_date = ?)")
+        params.append(f["contacted_on"])
+    if f.get("contacted_month"):
+        where.append("EXISTS(SELECT 1 FROM communications m WHERE m.customer_id=c.customer_id AND substr(m.communication_date,1,7) = ?)")
+        params.append(f["contacted_month"])
     if f.get("date_from"):
         where.append("EXISTS(SELECT 1 FROM communications m WHERE m.customer_id=c.customer_id AND m.communication_date >= ?)")
         params.append(f["date_from"])

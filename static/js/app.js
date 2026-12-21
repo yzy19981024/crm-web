@@ -149,7 +149,7 @@
     var maxv = Math.max.apply(null, (d.trend || []).map(function (x) { return x.count; }).concat([1]));
     var bars = (d.trend || []).map(function (x) {
       var h = Math.max(6, Math.round(x.count / maxv * 140));
-      return '<div class="bar"><i style="height:' + h + 'px"></i><em>' + esc(x.month.slice(5)) + '月</em></div>';
+      return '<div class="bar"><span class="bar-val">' + x.count + '</span><i style="height:' + h + 'px"></i><em>' + esc(x.month.slice(5)) + '月</em></div>';
     }).join('') || '<div class="empty">暂无沟通数据</div>';
     var recRows = (d.recommend_top || []).map(function (r) {
       return '<tr><td class="cname">' + esc(short(r.customer_name, 22)) + '</td><td>' + fmt(r.province) + ' ' + fmt(r.city) + '</td><td>' + gp(r.grade) + '</td><td>' + fmt(r.last_communication_date) + '</td><td><b style="color:#e5484d">' + (r.gap_days == null ? '—' : r.gap_days) + '</b> 天</td></tr>';
@@ -1036,6 +1036,13 @@
   function exportCustomerComms(cid) { window.location = '/api/customers/' + encodeURIComponent(cid) + '/communications/export'; toast('正在导出沟通记录…'); }
   function exportComms() { window.location = '/api/export-communications?' + qs(Object.assign({ scope: 'filtered' }, state.filters)); toast('正在导出沟通记录…'); }
 
+  function exportContacted(kind) {
+    var q = (kind === 'today')
+      ? { scope: 'filtered', contacted_on: (new Date()).toISOString().slice(0, 10) }
+      : { scope: 'filtered', contacted_month: (new Date()).toISOString().slice(0, 7) };
+    window.location = '/api/export-standard?' + qs(q);
+    toast('正在导出' + (kind === 'today' ? '今日' : '本月') + '联系客户标准表…');
+  }
   async function renderReports() {
     var el = $('#view-reports'); el.innerHTML = '<div class="empty">加载中…</div>';
     var d;
@@ -1056,6 +1063,18 @@
     var donut = 'background:conic-gradient(#e5484d 0 ' + pa + '%,#f79009 ' + pa + '% ' + (pa + pb) + '%,#2463eb ' + (pa + pb) + '% ' + (pa + pb + pc) + '%,#c7cfdb ' + (pa + pb + pc) + '% 100%)';
     var top = (d.top_customers || []).map(function (r) { return '<tr><td><button class="link" onclick="App.openCustomer(\'' + r.customer_id + '\')">' + esc(short(r.customer_name, 20)) + '</button></td><td>' + gp(r.grade) + '</td><td>' + r.v + ' 次</td></tr>'; }).join('') || '<tr><td colspan="3" class="empty">暂无</td></tr>';
     el.innerHTML =
+      '<div class="grid2" style="margin-bottom:14px">' +
+        '<div class="contact-card" onclick="App.exportContacted(\'today\')" title="点击下载今日联系客户的标准导出表">' +
+          '<div class="cc-ico" style="background:#eaf0fe;color:#2463eb">' + iconSvg('calendar') + '</div>' +
+          '<div class="cc-body"><div class="cc-v">' + (d.today_contacted || 0) + '</div>' +
+            '<div class="cc-l">今日联系的客户（' + esc(d.today || '') + '）</div>' +
+            '<div class="cc-d">点击下载「今日联系客户」标准导出表 ⬇</div></div></div>' +
+        '<div class="contact-card" onclick="App.exportContacted(\'month\')" title="点击下载本月联系客户的标准导出表">' +
+          '<div class="cc-ico" style="background:#f1eefe;color:#7a5af8">' + iconSvg('chart') + '</div>' +
+          '<div class="cc-body"><div class="cc-v">' + (d.month_contacted || 0) + '</div>' +
+            '<div class="cc-l">本月联系的客户（' + esc(d.month || '') + '）</div>' +
+            '<div class="cc-d">点击下载「本月联系客户」标准导出表 ⬇</div></div></div>' +
+      '</div>' +
       '<div class="kpis" style="margin-bottom:14px">' +
         kpi('#eaf0fe', '#2463eb', 'users', d.kpis.total_customers, '客户总数', '在库客户', '#2463eb') +
         kpi('#f1eefe', '#7a5af8', 'phone', d.kpis.total_communications, '沟通记录总数', '累计', '#7a5af8') +
@@ -1091,7 +1110,7 @@
     pickRuleGrade: pickRuleGrade, toggleRule: toggleRule, saveRules: saveRules,
     onFilePick: onFilePick, doImport: doImport, doExport: doExport, pickExp: pickExp, deleteBatch: deleteBatch,
     adminTab: adminTab, editAdminField: editAdminField, addTag: addTag, saveTag: saveTag, delTag: delTag, addUser: addUser, saveUser: saveUser, editUser: editUser, updateUser: updateUser, resetPwd: resetPwd, toggleUser: toggleUser, delUser: delUser, deleteBatch2: deleteBatch2,
-    closeModal: closeModal, createBackup: createBackup, deleteBackup: deleteBackup, closeTab: closeTab,
+    closeModal: closeModal, createBackup: createBackup, deleteBackup: deleteBackup, closeTab: closeTab, exportContacted: exportContacted,
   };
 
   function killAutocomplete(root) {

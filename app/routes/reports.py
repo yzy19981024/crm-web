@@ -60,6 +60,12 @@ def reports(user=Depends(get_current_user)):
         top = [dict(customer_id=r[0], customer_name=r[1], grade=r[2], v=r[3]) for r in conn.execute(
             f"""SELECT c.customer_id,c.customer_name,c.grade,c.communication_count FROM customers c
                 WHERE c.status='active'{sw} ORDER BY c.communication_count DESC, c.customer_name LIMIT 8""", sa).fetchall()]
+        today = conn.execute(
+            f"""SELECT COUNT(DISTINCT m.customer_id) c FROM communications m JOIN customers c ON c.customer_id=m.customer_id
+                WHERE m.communication_date = date('now','localtime'){sw}""", sa).fetchone()["c"]
+        month = conn.execute(
+            f"""SELECT COUNT(DISTINCT m.customer_id) c FROM communications m JOIN customers c ON c.customer_id=m.customer_id
+                WHERE substr(m.communication_date,1,7) = strftime('%Y-%m','now','localtime'){sw}""", sa).fetchone()["c"]
         owners = [dict(k=r[0] or "未分配", v=r[1]) for r in conn.execute(
             "SELECT u.display_name,COUNT(c.customer_id) FROM customers c LEFT JOIN users u ON u.user_id=c.owner_user_id "
             "WHERE c.status='active' GROUP BY c.owner_user_id ORDER BY COUNT(c.customer_id) DESC").fetchall()]
@@ -69,4 +75,7 @@ def reports(user=Depends(get_current_user)):
         "grade": grade, "province": prov, "source": source, "trend": trend, "comm_dist": comm_dist,
         "contact_result": result, "gap_dist": gap_dist, "top_customers": top,
         "owners": owners if user.get("role") == "admin" else [],
+        "today_contacted": today, "month_contacted": month,
+        "today": __import__("datetime").date.today().isoformat(),
+        "month": __import__("datetime").date.today().strftime("%Y-%m"),
     }
