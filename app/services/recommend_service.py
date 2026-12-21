@@ -41,6 +41,7 @@ def _build(user, rules, today):
     params = [today] + list(grades)
     sql = f"""
         SELECT customer_id, customer_name, customer_unit, data_source, communication_count, province, city, address, other_info, grade, phone_raw, phone_normalized,
+               (SELECT GROUP_CONCAT(t.name,'、') FROM customer_tags ct JOIN tags t ON t.tag_id=ct.tag_id WHERE ct.customer_id=customers.customer_id) AS tag_names,
                last_communication_date,
                CAST(julianday(?) - julianday(last_communication_date) AS INTEGER) AS gap_days
         FROM customers

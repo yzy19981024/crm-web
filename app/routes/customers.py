@@ -68,6 +68,9 @@ def get_customer(customer_id: str, user=Depends(get_current_user)):
         by.setdefault(a["communication_id"], []).append(a)
     for m in comms:
         m["attachments"] = by.get(m["communication_id"], [])
+    from app.routes.tags import tags_of
+    with db() as conn:
+        cust["tags"] = tags_of(conn, customer_id)
     return {"customer": cust, "communications": comms}
 
 

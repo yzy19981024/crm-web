@@ -341,3 +341,36 @@ img{max-width:100%}
 .pgrid .kv.primary .k{font-size:12.5px;font-weight:700;color:#3a4a63}
 .pgrid .kv.primary .v,.pgrid .kv.primary .v .editable{font-size:14px;font-weight:700;color:#16233a}
 .pgrid .kv.full{grid-column:1/-1}
+
+/* ===== 左侧导航宽度缩小 ===== */
+.sidebar{width:180px;flex:0 0 180px;padding:14px 10px}
+.brand b{font-size:13px}
+.brand span{font-size:8.5px}
+.nav-item{padding:9px 10px;font-size:12.5px;gap:9px}
+.nav-item svg{flex:0 0 16px;width:16px;height:16px}
+.side-user{padding:8px}
+
+/* ===== 多标签页 ===== */
+.tabbar{display:flex;align-items:center;gap:6px;padding:8px 20px 0;background:#fff;border-bottom:1px solid var(--line);
+  overflow-x:auto;flex-wrap:nowrap;min-height:42px}
+.tabbar .vtab{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border:1px solid var(--line);
+  border-bottom:0;border-radius:9px 9px 0 0;background:#f4f6f9;color:#51607a;font-size:12.5px;cursor:pointer;white-space:nowrap}
+.tabbar .vtab.on{background:#fff;color:var(--blue);font-weight:700;border-color:#c9d8ef;box-shadow:0 -2px 0 var(--blue) inset}
+.tabbar .vtab .x{border:0;background:none;color:#98a2b3;cursor:pointer;font-size:13px;line-height:1;padding:0 2px}
+.tabbar .vtab .x:hover{color:#e5484d}
+.tabbar .vtab.add{background:#fff;color:#2463eb}
+
+/* ===== 重点信息再加大 ===== */
+.cell-strong{font-size:13.6px;font-weight:700;color:#16233a}
+.cname-btn{font-size:14.5px;font-weight:800}
+.pgrid .kv.primary .k{font-size:13px;font-weight:700;color:#33425c}
+.pgrid .kv.primary .v,.pgrid .kv.primary .v .editable{font-size:15px;font-weight:800;color:#0f1e33}
+
+/* ===== 客户标签 ===== */
+.tag-chip{display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:2px 9px;border-radius:20px;
+  background:#eef4ff;color:#2463eb;border:1px solid #d6e3ff;margin:2px 4px 2px 0;white-space:nowrap}
+.tag-chip .rm{border:0;background:none;color:#8fa6c8;cursor:pointer;padding:0;font-size:12px;line-height:1}
+.tag-chip .rm:hover{color:#e5484d}
+.tag-pick{cursor:pointer;user-select:none}
+.tag-pick.on{background:#eafaf3;border-color:#b7e7d0;color:#0f7b4f;font-weight:700}
+.tagrow{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}

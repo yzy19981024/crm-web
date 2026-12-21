@@ -119,7 +119,8 @@ def query_customers(conn, user, f):
                    c.phone_raw,c.phone_normalized,c.grade,c.status,c.customer_source_type,c.other_info,
                    c.instrument_models,c.product_families,c.engineer,c.communication_count,
                    c.last_communication_date,c.owner_user_id,c.created_at,c.updated_at,
-                   u.display_name AS owner_name
+                   u.display_name AS owner_name,
+                   (SELECT GROUP_CONCAT(t.name,'、') FROM customer_tags ct JOIN tags t ON t.tag_id=ct.tag_id WHERE ct.customer_id=c.customer_id) AS tag_names
             FROM customers c LEFT JOIN users u ON u.user_id=c.owner_user_id
             WHERE {where_sql} ORDER BY {order_sql} LIMIT ? OFFSET ?""",
         params + [size, (page - 1) * size],

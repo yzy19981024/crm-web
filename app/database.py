@@ -5,6 +5,9 @@ from contextlib import contextmanager
 from app.config import DATA_DIR, UPLOAD_DIR, DB_PATH, SCHEMA_PATH
 
 
+DEFAULT_TAGS = ["已加微信", "有故障", "已成交"]
+
+
 def connect():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -39,6 +42,9 @@ def init_db():
         ccols = [r[1] for r in conn.execute("PRAGMA table_info(customers)")]
         if "other_info" not in ccols:
             conn.execute("ALTER TABLE customers ADD COLUMN other_info TEXT")
+        if conn.execute("SELECT COUNT(*) FROM tags").fetchone()[0] == 0:
+            for i, nm in enumerate(DEFAULT_TAGS, start=1):
+                conn.execute("INSERT OR IGNORE INTO tags(name,sort_order) VALUES(?,?)", (nm, i))
 
 
 def rows(cur):

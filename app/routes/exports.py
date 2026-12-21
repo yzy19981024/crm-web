@@ -81,3 +81,52 @@ def export_communications(scope: str = "all", keyword: str = "", province: str =
                    m["contact_result"], m["grade_after"], m["next_follow_up_date"], len(files), "；".join(files)])
     _autosize(ws)
     return _xlsx_resp(wb, "客户沟通记录导出.xlsx")
+
+
+@router.get("/export-standard")
+def export_standard(scope: str = "all", keyword: str = "", province: str = "", city: str = "",
+                    source: str = "", data_source: str = "", grades: str = "", date_from: str = "",
+                    date_to: str = "", comm_min: str = "", comm_max: str = "",
+                    user=Depends(get_current_user)):
+    """标准导出：按客户合并沟通记录。
+
+    列：客户名称、客户单位、联系电话、省份、城市、地址、客户分级、标签、
+        沟通次数、最新沟通时间、沟通汇总
+    沟通汇总格式：`a沟通日期：a沟通内容   b沟通日期：b沟通内容   c沟通日期：c沟通内容`
+    """
+    from openpyxl import Workbook
+    from app.services.customer_service import query_customers
+    from app.services.excel_service import _autosize, _write_header
+
+    filters = dict(keyword=keyword, province=province, city=city, source=source, data_source=data_source,
+                   grades=grades, date_from=date_from, date_to=date_to, comm_min=comm_min,
+                   comm_max=comm_max, page=1, size=100000)
+    with db() as conn:
+        cust_rows, _ = query_customers(conn, user, filters)
+        ids = [r["customer_id"] for r in cust_rows]
+        comms = {}
+        if ids:
+            q = ",".join(["?"] * len(ids))
+            for r in conn.execute(
+                    f"""SELECT customer_id,communication_date,content FROM communications
+                        WHERE customer_id IN ({q}) ORDER BY (communication_date IS NULL), communication_date, round_number""",
+                    ids).fetchall():
+                comms.setdefault(r["customer_id"], []).append(dict(r))
+    wb = Workbook(); ws = wb.active; ws.title = "标准导出"
+    cols = ["客户名称", "客户单位", "联系电话", "省份", "城市", "地址", "客户分级", "标签",
+            "沟通次数", "最新沟通时间", "沟通汇总"]
+    _write_header(ws, cols)
+    for c in cust_rows:
+        items = comms.get(c["customer_id"], [])
+        parts = []
+        for m in items:
+            d = (m["communication_date"] or "").strip()
+            txt = (m["content"] or "").strip().replace("\n", " ")
+            parts.append((d + "：" if d else "") + txt)
+        summary = "   ".join(parts)          # 三个空格分隔
+        latest = max([m["communication_date"] for m in items if m["communication_date"]], default="")
+        ws.append([c["customer_name"], c["customer_unit"], c["phone_raw"], c["province"], c["city"],
+                   c["address"], c["grade"], c.get("tag_names") or "",
+                   len(items), latest or "", summary])
+    _autosize(ws)
+    return _xlsx_resp(wb, "标准导出_客户沟通合并.xlsx")

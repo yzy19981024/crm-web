@@ -175,3 +175,18 @@ CREATE TABLE IF NOT EXISTS communication_attachments (
     created_at      TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 CREATE INDEX IF NOT EXISTS idx_att_comm ON communication_attachments(communication_id);
+
+-- ---------- 标签 ----------
+CREATE TABLE IF NOT EXISTS tags (
+    tag_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL UNIQUE,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE TABLE IF NOT EXISTS customer_tags (
+    customer_id TEXT NOT NULL REFERENCES customers(customer_id) ON DELETE CASCADE,
+    tag_id      INTEGER NOT NULL REFERENCES tags(tag_id) ON DELETE CASCADE,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    PRIMARY KEY (customer_id, tag_id)
+);
+CREATE INDEX IF NOT EXISTS idx_ctag_tag ON customer_tags(tag_id);

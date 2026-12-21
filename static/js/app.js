@@ -73,15 +73,18 @@
     });
     return p.toString();
   }
-  function openModal(html) { $('#modalRoot').innerHTML = '<div class="overlay" onclick="if(event.target===this)App.closeModal()"><div class="modal">' + html + '</div></div>'; }
+  function openModal(html) { $('#modalRoot').innerHTML = '<div class="overlay" onclick="if(event.target===this)App.closeModal()"><div class="modal">' + html + '</div></div>'; if (window.killAutocomplete) window.killAutocomplete($('#modalRoot')); }
   function closeModal() { $('#modalRoot').innerHTML = ''; }
 
   /* ---------------- 导航 ---------------- */
+  var TABS = [];
   function nav(view) {
     if (view === 'admin' && USER.role !== 'admin') { toast('需要管理员权限', 'err'); return; }
+    if (TABS.indexOf(view) < 0) TABS.push(view);
+    state.currentView = view;
+    renderTabbar();
     $$('.nav-item[data-view]').forEach(function (b) { b.classList.toggle('active', b.dataset.view === view); });
-    $$('.view').forEach(function (v) { if (v.id !== 'view-' + view) v.innerHTML = ''; v.classList.add('hidden'); });
-    state.expandedId = null;
+    $$('.view').forEach(function (v) { v.classList.add('hidden'); });
     var el = $('#view-' + view); if (el) el.classList.remove('hidden');
     var t = TITLES[view] || ['', '']; $('#pageTitle').textContent = t[0]; $('#pageSub').textContent = t[1];
     if (window.innerWidth <= 1024) $('#sidebar').classList.remove('open');
@@ -91,6 +94,25 @@
     else if (view === 'reports') renderReports();
     else if (view === 'import') renderImport();
     else if (view === 'admin') renderAdmin();
+  }
+  function renderTabbar() {
+    var bar = $('#tabbar'); if (!bar) return null;
+    bar.innerHTML = TABS.map(function (v) {
+      var t = (TITLES[v] || [v])[0];
+      return '<span class="vtab ' + (state.currentView === v ? 'on' : '') + '" onclick="App.nav(\'' + v + '\')">' + esc(t) +
+        '<button class="x" title="关闭标签" onclick="event.stopPropagation();App.closeTab(\'' + v + '\')">×</button></span>';
+    }).join('') + '<span class="vtab add" title="新建标签" onclick="App.nav(\'' + (state.currentView || 'dashboard') + '\')">＋</span>';
+    return bar;
+  }
+  function closeTab(view) {
+    var i = TABS.indexOf(view);
+    if (i >= 0) TABS.splice(i, 1);
+    var elv = $('#view-' + view); if (elv) elv.innerHTML = '';
+    if (state.currentView === view) {
+      var next = TABS[Math.max(0, i - 1)] || 'dashboard';
+      state.currentView = null;
+      nav(TABS.indexOf(next) >= 0 ? next : 'dashboard');
+    } else renderTabbar();
   }
 
   /* ---------------- 工作台 ---------------- */
@@ -180,7 +202,7 @@
     }).join('') + '<button class="btn soft sm" onclick="App.resetCols()" style="margin-left:auto">恢复默认显示</button>';
   }
   function colCell(key, r) {
-    if (key === 'name') return '<button class="link cname-btn" onclick="App.toggleCustomer(\'' + r.customer_id + '\')">' + esc(short(r.customer_name, 20)) + '</button><div class="mini muted">' + esc(r.customer_id) + '</div>';
+    if (key === 'name') return '<button class="link cname-btn" onclick="App.toggleCustomer(\'' + r.customer_id + '\')">' + esc(short(r.customer_name, 20)) + '</button> ' + tagChips(r) + '<div class="mini muted">' + esc(r.customer_id) + '</div>';
     if (key === 'unit') return '<span class="cell-strong">' + esc(short(r.customer_unit || '—', 30)) + '</span>';
     if (key === 'phone') return '<span class="cell-strong">' + esc(r.phone_raw || '—') + '</span>';
     if (key === 'address') return '<span class="cell-strong" title="' + esc(r.address || '') + '">' + esc(short(r.address || '—', 34)) + '</span>';
@@ -250,6 +272,7 @@
       return '<tr class="cust-row' + alt + '" id="crow-' + r.customer_id + '">' + tds +
         '<td><div class="rowact">' +
           '<button class="btn soft sm" onclick="App.toggleCustomer(\'' + r.customer_id + '\')">展开/收起</button>' +
+          '<button class="btn ghost sm" onclick="App.copyCustomer(\'' + r.customer_id + '\')">复制</button>' +
           '<button class="btn ghost sm" onclick="App.editCustomer(\'' + r.customer_id + '\')">编辑</button>' +
           '<button class="btn danger sm" onclick="App.deleteCustomer(\'' + r.customer_id + '\')">删除</button>' +
         '</div></td></tr>' +
@@ -426,19 +449,55 @@
         '<button class="btn danger sm" onclick="App.deleteComm(\'' + m.communication_id + '\')">删除</button></span></div>' +
         '<div class="tl-body"><div class="editable-comm" title="点击修改内容" onclick="App.editCommInline(\'' + m.communication_id + '\', this)">' + esc(m.content || '（空）') + '</div>' + (m.contact_result ? '<div class="mini muted" style="margin-top:4px">通话结果：' + esc(m.contact_result) + (m.next_follow_up_date ? ' · 下次跟进：' + esc(m.next_follow_up_date) : '') + '</div>' : '') + attChips(m) + '</div></div>';
     }).join('') || '<div class="empty">暂无沟通记录</div>';
-    var pc = ((c.province || '') + ' ' + (c.city || '')).trim() || '—';
-    return '<div class="cust-panel-head"><div><b>' + esc(c.customer_name) + '</b> ' + gradeSelect(c) + ' <span class="mini muted">' + esc(c.customer_unit || '') + '</span></div>' +
-      '<div class="rowact"><button class="btn ghost sm" onclick="App.editCustomer(\'' + c.customer_id + '\')">编辑资料</button>' +
+    return '<div class="cust-panel-head"><div><b>' + esc(c.customer_name) + '</b> ' + gradeSelect(c) + ' ' + tagChips(c) + '</div>' +
+      '<div class="rowact"><button class="btn ghost sm" onclick="App.editTags(\'' + c.customer_id + '\')">标签</button>' +
+      '<button class="btn ghost sm" onclick="App.copyCustomer(\'' + c.customer_id + '\')">复制</button>' +
+      '<button class="btn ghost sm" onclick="App.editCustomer(\'' + c.customer_id + '\')">编辑资料</button>' +
       '<button class="btn ghost sm" onclick="App.exportCustomerComms(\'' + c.customer_id + '\')">导出沟通</button>' +
       '<button class="btn sm" onclick="App.openAddComm(\'' + c.customer_id + '\')">＋ 新增沟通</button>' +
       '<button class="btn danger sm" onclick="App.deleteCustomer(\'' + c.customer_id + '\')">删除</button></div></div>' +
-      '<div class="pgrid">' + kvEdit('customer_name', '客户联系人', c.customer_name, 'primary') + kvEdit('customer_unit', '客户单位', c.customer_unit, 'primary') +
-      kvEdit('phone_raw', '联系电话', c.phone_raw, 'primary') + kvEdit('address', '地址', c.address, 'primary') +
+      '<div class="pgrid">' +
+      kvEdit('customer_unit', '客户单位', c.customer_unit, 'primary') +
+      kvEdit('phone_raw', '联系电话', c.phone_raw, 'primary') +
+      kvEdit('address', '地址', c.address, 'primary') +
       kvrow('沟通次数', c.communication_count, 'primary') + kvrow('最近沟通', c.last_communication_date, 'primary') +
-      kvEdit('province', '省份', c.province) + kvEdit('city', '城市', c.city) + kvEdit('data_source', '数据源', c.data_source) +
+      kvEdit('province', '省份', c.province) + kvEdit('city', '城市', c.city) +
       kvEdit('instrument_models', '仪器型号', c.instrument_models) + kvEdit('product_families', '产品族', c.product_families) +
-      kvEdit('engineer', '服务工程师', c.engineer) + kvEdit('other_info', '客户其他信息', c.other_info, 'full') + '</div>' +
+      kvEdit('engineer', '服务工程师', c.engineer) + kvEdit('data_source', '数据源', c.data_source) +
+      kvEdit('other_info', '客户其他信息', c.other_info, 'full') + '</div>' +
       '<div class="panel-tl"><b>沟通记录（' + (comms || []).length + ' 轮）</b><div class="tl">' + tl + '</div></div>';
+  }
+  function tagChips(c) {
+    var ts = c.tags || [];
+    if (!ts.length) return '';
+    return ts.map(function (t) { return '<span class="tag-chip">' + esc(t.name) + '</span>'; }).join('');
+  }
+  async function editTags(cid) {
+    var all, cur;
+    try {
+      all = (await api('/api/tags')).items;
+      var d = await api('/api/customers/' + encodeURIComponent(cid));
+      cur = (d.customer.tags || []).map(function (t) { return t.tag_id; });
+    } catch (e) { return toast(e.message, 'err'); }
+    var html = all.map(function (t) {
+      return '<span class="tag-chip tag-pick ' + (cur.indexOf(t.tag_id) >= 0 ? 'on' : '') + '" data-tid="' + t.tag_id + '" onclick="this.classList.toggle(\'on\')">' + esc(t.name) + '</span>';
+    }).join('') || '<span class="mini muted">暂无备选标签，请到管理员中心添加</span>';
+    openModal('<div class="modal-h"><div><b>设置客户标签</b><div class="sub">点击切换选中状态</div></div><button class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
+      '<div class="modal-b"><div class="mfld full"><label>可选标签</label><div class="tagrow">' + html + '</div></div></div>' +
+      '<div class="modal-f"><button class="btn ghost" onclick="App.closeModal()">取消</button><button class="btn" onclick="App.saveTags(\'' + cid + '\')">保存标签</button></div>');
+  }
+  async function saveTags(cid) {
+    var ids = $$('#modalRoot .tag-pick.on').map(function (x) { return Number(x.dataset.tid); });
+    try { await api('/api/customers/' + encodeURIComponent(cid) + '/tags', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tag_ids: ids }) }); closeModal(); toast('标签已保存'); reloadCurrent(); }
+    catch (e) { toast(e.message, 'err'); }
+  }
+  async function copyCustomer(cid) {
+    var d;
+    try { d = await api('/api/customers/' + encodeURIComponent(cid)); } catch (e) { return toast(e.message, 'err'); }
+    var c = d.customer;
+    openModal('<div class="modal-h"><div><b>复制并新建客户</b><div class="sub">已按「' + esc(c.customer_name) + '」预填，请修改后保存</div></div><button class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
+      '<form onsubmit="App.saveCustomer(event,\'\')"><div class="modal-b">' + customerForm(c) + '</div>' +
+      '<div class="modal-f"><button type="button" class="btn ghost" onclick="App.closeModal()">取消</button><button class="btn" type="submit">保存为新客户</button></div></form>');
   }
   function editField(field, el) {
     if (!state.currentCustomer) return;
@@ -692,7 +751,7 @@
         '</div></div>' +
         '<div class="card"><div class="card-h"><b>数据库导出</b><span class="sub">导出 Excel / CSV</span></div><div class="card-b">' +
           '<div class="mfld" style="margin-bottom:12px"><label>导出范围</label><div class="chips"><span class="chip on" data-exp="scope" data-v="all" onclick="App.pickExp(this)">全库导出</span><span class="chip" data-exp="scope" data-v="filtered" onclick="App.pickExp(this)">当前筛选结果</span></div></div>' +
-          '<div class="mfld" style="margin-bottom:12px"><label>导出内容</label><div class="chips"><span class="chip on" data-exp="inc" data-v="customers" onclick="App.pickExp(this)">客户主表</span><span class="chip on" data-exp="inc" data-v="communications" onclick="App.pickExp(this)">沟通记录</span><span class="chip on" data-exp="inc" data-v="wide" onclick="App.pickExp(this)">合并宽表</span></div></div>' +
+          '<div class="mfld" style="margin-bottom:12px"><label>导出内容</label><div class="chips"><span class="chip on" data-exp="inc" data-v="customers" onclick="App.pickExp(this)">客户主表</span><span class="chip on" data-exp="inc" data-v="communications" onclick="App.pickExp(this)">沟通记录</span><span class="chip on" data-exp="inc" data-v="wide" onclick="App.pickExp(this)">合并宽表</span><span class="chip" data-exp="inc" data-v="standard" onclick="App.pickExp(this)" title="按客户合并沟通记录，时间取最新">标准(按客户合并沟通)</span></div></div>' +
           '<div class="mfld" style="margin-bottom:12px"><label>文件格式</label><div class="chips"><span class="chip on" data-exp="fmt" data-v="xlsx" onclick="App.pickExp(this,true)">.xlsx</span><span class="chip" data-exp="fmt" data-v="csv" onclick="App.pickExp(this,true)">.csv</span></div></div>' +
           '<button class="btn" style="width:100%;justify-content:center;margin-top:8px" onclick="App.doExport()">导出数据</button>' +
           '<div class="mini muted" style="margin-top:10px">导出包含原始备注全文与来源追溯，确保可回溯；销售仅导出自己名下客户。</div>' +
@@ -740,7 +799,13 @@
     else { expState.inc = {}; $$('.chip[data-exp="inc"].on').forEach(function (x) { expState.inc[x.dataset.v] = true; }); }
   }
   function doExport() {
-    var inc = Object.keys(expState.inc).filter(function (k) { return expState.inc[k]; }).join(',') || 'customers';
+    var others = Object.keys(expState.inc).filter(function (k) { return k !== 'standard' && expState.inc[k]; });
+    if (expState.inc.standard && others.length === 0) {
+      var b2 = { scope: expState.scope };
+      if (expState.scope === 'filtered') Object.assign(b2, state.filters);
+      window.location = '/api/export-standard?' + qs(b2); toast('正在导出标准格式…'); return;
+    }
+    var inc = others.join(',') || 'customers';
     var base = { scope: expState.scope, fmt: expState.fmt, include: inc };
     if (expState.scope === 'filtered') Object.assign(base, state.filters);
     window.location = '/api/export?' + qs(base);
@@ -752,11 +817,12 @@
     if (USER.role !== 'admin') { nav('dashboard'); return; }
     var el = $('#view-admin');
     var tabs = '<div class="tabs">' +
-      tabBtn('users', '用户管理', state.adminTab) + tabBtn('batches', '导入批次', state.adminTab) + tabBtn('settings', '系统设置', state.adminTab) + tabBtn('backups', '数据备份', state.adminTab) + tabBtn('logs', '操作日志', state.adminTab) + '</div>';
+      tabBtn('users', '用户管理', state.adminTab) + tabBtn('tags', '标签管理', state.adminTab) + tabBtn('batches', '导入批次', state.adminTab) + tabBtn('settings', '系统设置', state.adminTab) + tabBtn('backups', '数据备份', state.adminTab) + tabBtn('logs', '操作日志', state.adminTab) + '</div>';
     el.innerHTML = tabs + '<div id="adminBody"><div class="empty">加载中…</div></div>';
     if (state.adminTab === 'users') await adminUsers();
     else if (state.adminTab === 'batches') await adminBatches();
     else if (state.adminTab === 'settings') await adminSettings();
+    else if (state.adminTab === 'tags') await adminTags();
     else if (state.adminTab === 'backups') await adminBackups();
     else await adminLogs();
   }
@@ -863,6 +929,35 @@
       '<button class="btn" style="width:100%;justify-content:center;margin-top:12px" onclick="App.saveRules()">保存规则</button></div></div>' +
       '<div class="card"><div class="card-h"><b>系统信息</b></div><div class="card-b"><div class="kv"><div class="k">数据备份</div><div class="v">建议定期备份 data/crm.db</div></div><div class="kv"><div class="k">模板下载</div><div class="v"><a href="/api/template?mode=two_sheet">两Sheet模板</a> · <a href="/api/template?mode=wide">宽表模板</a></div></div><div class="kv" style="border:0"><div class="k">技术栈</div><div class="v">FastAPI + SQLite + OpenPyXL</div></div></div></div></div>';
   }
+  async function adminTags() {
+    var body = $('#adminBody'); var d;
+    try { d = await api('/api/tags'); } catch (e) { body.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
+    var items = d.items || [];
+    var rows = items.map(function (t) {
+      return '<tr><td><span class="tag-chip">' + esc(t.name) + '</span></td><td>' + (t.usage || 0) + ' 位客户</td>' +
+        '<td><button class="btn danger sm" onclick="App.delTag(' + t.tag_id + ',\'' + esc(t.name) + '\')">删除</button></td></tr>';
+    }).join('') || '<tr><td colspan="3" class="empty">暂无标签</td></tr>';
+    body.innerHTML = '<div class="card"><div class="card-h"><b>备选标签</b><span class="sub">共 ' + items.length + ' 个 · 删除标签会同时从所有客户移除</span>' +
+      '<button class="btn sm" onclick="App.addTag()">＋ 新增标签</button></div>' +
+      '<div class="card-b" style="padding:0"><div class="table-wrap"><table class="table"><thead><tr><th>标签</th><th>使用情况</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div></div></div>';
+  }
+  function addTag() {
+    openModal('<div class="modal-h"><div><b>新增标签</b></div><button class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
+      '<form onsubmit="App.saveTag(event)"><div class="modal-b"><div class="mfld full"><label>标签名称 *</label><input name="name" placeholder="如：已加微信"></div></div>' +
+      '<div class="modal-f"><button type="button" class="btn ghost" onclick="App.closeModal()">取消</button><button class="btn" type="submit">创建</button></div></form>');
+  }
+  async function saveTag(e) {
+    e.preventDefault();
+    var nm = e.target.name.value.trim();
+    if (!nm) return toast('标签名不能为空', 'err');
+    try { await api('/api/tags', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: nm }) }); closeModal(); toast('已创建'); adminTags(); }
+    catch (ex) { toast(ex.message, 'err'); }
+  }
+  async function delTag(id, name) {
+    if (!confirm('删除标签「' + name + '」？该标签会从所有客户上移除。')) return;
+    try { await api('/api/tags/' + id, { method: 'DELETE' }); toast('已删除'); adminTags(); } catch (e) { toast(e.message, 'err'); }
+  }
+
   async function adminBackups() {
     var body = $('#adminBody'); var d;
     try { d = await api('/api/admin/backups'); } catch (e) { body.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
@@ -966,13 +1061,26 @@
     applyFilters: applyFilters, resetFilters: resetFilters, toggleGrade: toggleGrade, gotoPage: gotoPage,
     openCustomer: openCustomer, newCustomer: newCustomer, editCustomer: editCustomer, saveCustomer: saveCustomer, deleteCustomer: deleteCustomer,
     openAddComm: openAddComm, saveComm: saveComm, pickGrade: pickGrade, editComm: editComm, updateComm: updateComm, deleteComm: deleteComm,
-    toggleCustomer: toggleCustomer, reloadCurrent: reloadCurrent, toggleColPanel: toggleColPanel, setCol: setCol, resetCols: resetCols, editField: editField, editCommInline: editCommInline, editCommDate: editCommDate, editGrade: editGrade, saveGrade: saveGrade,
+    toggleCustomer: toggleCustomer, reloadCurrent: reloadCurrent, toggleColPanel: toggleColPanel, setCol: setCol, resetCols: resetCols, editField: editField, editCommInline: editCommInline, editCommDate: editCommDate, editGrade: editGrade, saveGrade: saveGrade, editTags: editTags, saveTags: saveTags, copyCustomer: copyCustomer,
     uploadAttach: uploadAttach, deleteAttach: deleteAttach, exportComms: exportComms, exportCustomerComms: exportCustomerComms,
     pickRuleGrade: pickRuleGrade, toggleRule: toggleRule, saveRules: saveRules,
     onFilePick: onFilePick, doImport: doImport, doExport: doExport, pickExp: pickExp, deleteBatch: deleteBatch,
-    adminTab: adminTab, editAdminField: editAdminField, addUser: addUser, saveUser: saveUser, editUser: editUser, updateUser: updateUser, resetPwd: resetPwd, toggleUser: toggleUser, delUser: delUser, deleteBatch2: deleteBatch2,
-    closeModal: closeModal, createBackup: createBackup, deleteBackup: deleteBackup
+    adminTab: adminTab, editAdminField: editAdminField, addTag: addTag, saveTag: saveTag, delTag: delTag, addUser: addUser, saveUser: saveUser, editUser: editUser, updateUser: updateUser, resetPwd: resetPwd, toggleUser: toggleUser, delUser: delUser, deleteBatch2: deleteBatch2,
+    closeModal: closeModal, createBackup: createBackup, deleteBackup: deleteBackup, closeTab: closeTab,
   };
+
+  function killAutocomplete(root) {
+    $$('input,textarea,select', root || document).forEach(function (el) {
+      if (el.dataset.acOff) return;
+      el.dataset.acOff = '1';
+      el.setAttribute('autocomplete', 'off');
+      el.setAttribute('autocorrect', 'off');
+      el.setAttribute('autocapitalize', 'off');
+      el.setAttribute('spellcheck', 'false');
+      if (el.name) el.setAttribute('name', 'nc_' + Math.random().toString(36).slice(2, 8));
+    });
+  }
+  window.killAutocomplete = killAutocomplete;
 
   // 初始化
   document.addEventListener('DOMContentLoaded', function () {
@@ -982,5 +1090,8 @@
     // 导航绑定
     $$('.nav-item[data-view]').forEach(function (b) { b.addEventListener('click', function () { nav(b.dataset.view); }); });
     nav('dashboard');
+    killAutocomplete();
+    new MutationObserver(function (ms) { ms.forEach(function () { killAutocomplete(); }); })
+      .observe(document.getElementById('modalRoot') || document.body, { childList: true, subtree: true });
   });
 })();
