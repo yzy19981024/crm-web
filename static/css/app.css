@@ -386,3 +386,11 @@ img{max-width:100%}
 .cust-row{cursor:pointer}
 /* 报表柱状图数值 */
 .bar-val{font-size:10.5px;font-weight:700;color:#2463eb;margin-bottom:2px}
+
+/* 左下角联系统计 */
+.side-stats{margin-top:auto;background:#20344f;border-radius:11px;padding:10px 12px}
+.side-stats .ss-title{font-size:10.5px;color:#8ea1bb;letter-spacing:1px;margin-bottom:8px}
+.side-stats .ss-row{display:flex;align-items:center;gap:7px;padding:4px 0;font-size:12px;color:#c6d2e2}
+.side-stats .ss-dot{width:6px;height:6px;border-radius:50%;flex:0 0 6px}
+.side-stats .ss-l{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.side-stats b{color:#fff;font-size:14px}

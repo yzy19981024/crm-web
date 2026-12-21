@@ -135,8 +135,18 @@
     } else renderTabbar();
   }
 
+  async function loadSideStats() {
+    try {
+      var d = await api('/api/reports');
+      var a = $('#ssToday'), b = $('#ssMonth');
+      if (a) a.textContent = d.today_contacted != null ? d.today_contacted : '-';
+      if (b) b.textContent = d.month_contacted != null ? d.month_contacted : '-';
+    } catch (e) {}
+  }
+
   /* ---------------- 工作台 ---------------- */
   async function renderDashboard() {
+    loadSideStats();
     var el = $('#view-dashboard');
     el.innerHTML = '<div class="empty">加载中…</div>';
     var d;
@@ -283,15 +293,16 @@
 
   function buildFilterQuery() { return qs(Object.assign({}, state.filters, { page: state.page, size: state.size })); }
 
-  function buildCustomerRows(items) {
+  function buildCustomerRows(items, prefix) {
+    prefix = prefix || 'customers';
     var visible = COLS.filter(function (c) { return state.cols[c.key]; });
     var colCount = visible.length + 1;
     var rows = items.map(function (r, idx) {
       var alt = (idx % 2 === 1) ? ' alt' : '';
       var tds = visible.map(function (c) { return '<td>' + colCell(c.key, r) + '</td>'; }).join('');
-      return '<tr class="cust-row' + alt + '" id="crow-' + r.customer_id + '" onclick="App.rowToggle(\'' + r.customer_id + '\', event)">' + tds +
+      return '<tr class="cust-row' + alt + '" id="crow-' + prefix + '-' + r.customer_id + '" onclick="App.rowToggle(\'' + r.customer_id + '\', event, \'' + prefix + '\')">' + tds +
         '<td><span class="row-toggle-tip">点击行展开 ▾</span></td></tr>' +
-        '<tr class="cust-detail hidden' + alt + '" id="cdetail-' + r.customer_id + '"><td colspan="' + colCount + '"><div class="cust-panel" id="cpanel-' + r.customer_id + '"><div class="empty">加载中…</div></div></td></tr>';
+        '<tr class="cust-detail hidden' + alt + '" id="cdetail-' + prefix + '-' + r.customer_id + '"><td colspan="' + colCount + '"><div class="cust-panel" id="cpanel-' + prefix + '-' + r.customer_id + '"><div class="empty">加载中…</div></div></td></tr>';
     }).join('');
     var ths = visible.map(function (c) { return '<th>' + c.label + '</th>'; }).join('') + '<th>操作</th>';
     return { ths: ths, rows: rows, colCount: colCount };
@@ -305,10 +316,11 @@
     state.total = d.total;
     $('#custMeta').innerHTML = '<b style="color:#28374a">共 ' + d.total + ' 位客户</b><span>· 第 ' + d.page + ' 页 · 每页 ' + d.size + ' 条 · 按' + ({ grade: '客户分级', days: '最近沟通', comm: '沟通次数', name: '名称' }[state.filters.sort] || '分级') + '排序</span>';
     if (!d.items.length) { tbl.innerHTML = '<div class="empty">没有符合条件的客户</div>'; $('#custPager').innerHTML = ''; return; }
-    var t = buildCustomerRows(d.items);
+    var t = buildCustomerRows(d.items, 'customers');
     tbl.innerHTML = '<div class="table-wrap"><table class="table"><thead><tr>' + t.ths + '</tr></thead><tbody>' + t.rows + '</tbody></table></div>';
     renderPager(d.total, d.page, d.size);
-    if (state.expandedId) { var eid = state.expandedId; state.expandedId = null; toggleCustomer(eid); }
+    if (state.expandedId && state.expandedPrefix === 'customers') { var eid = state.expandedId; state.expandedId = null; toggleCustomer(eid, 'customers'); }
+    else if (state.expandedId && state.expandedPrefix === 'recommend') { var rid = state.expandedId; state.expandedId = null; toggleCustomer(rid, 'recommend'); }
   }
 
   function renderPager(total, page, size) {
@@ -598,29 +610,31 @@
     else if ($('#custTable')) loadCustomers();
     else reloadCurrent();
   }
-  function rowToggle(id, ev) {
+  function rowToggle(id, ev, prefix) {
     var t = ev && ev.target;
     if (t && t.closest && t.closest('button,a,input,select,textarea,.editable,.gpill-select')) return;
-    toggleCustomer(id);
+    toggleCustomer(id, prefix);
   }
-  async function toggleCustomer(id) {
-    var row = $('#cdetail-' + id); if (!row) return;
+  async function toggleCustomer(id, prefix) {
+    prefix = prefix || (state.currentView === 'recommend' ? 'recommend' : 'customers');
+    var row = $('#cdetail-' + prefix + '-' + id); if (!row) return;
     if (row.classList.contains('hidden')) {
       row.classList.remove('hidden');
-      var panel = $('#cpanel-' + id); panel.innerHTML = '<div class="empty">加载中…</div>';
+      var panel = $('#cpanel-' + prefix + '-' + id); panel.innerHTML = '<div class="empty">加载中…</div>';
       try {
         var d = await api('/api/customers/' + encodeURIComponent(id));
-        state.expandedId = id; state.currentId = id; state.currentCustomer = d.customer; window.__curComms = d.communications;
+        state.expandedId = id; state.expandedPrefix = prefix; state.currentId = id; state.currentCustomer = d.customer; window.__curComms = d.communications;
         panel.innerHTML = customerPanelHTML(d.customer, d.communications);
       } catch (e) { panel.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
     } else {
-      row.classList.add('hidden'); if (state.expandedId === id) state.expandedId = null;
+      row.classList.add('hidden'); if (state.expandedId === id && state.expandedPrefix === prefix) { state.expandedId = null; state.expandedPrefix = null; }
     }
   }
   async function reloadCurrent() {
     if (state.expandedId) {
       var id = state.expandedId;
-      try { var d = await api('/api/customers/' + encodeURIComponent(id)); state.currentCustomer = d.customer; window.__curComms = d.communications; var p = $('#cpanel-' + id); if (p) p.innerHTML = customerPanelHTML(d.customer, d.communications); } catch (e) {}
+      var pref = state.expandedPrefix || (state.currentView === 'recommend' ? 'recommend' : 'customers');
+      try { var d = await api('/api/customers/' + encodeURIComponent(id)); state.currentCustomer = d.customer; window.__curComms = d.communications; var p = $('#cpanel-' + pref + '-' + id); if (p) p.innerHTML = customerPanelHTML(d.customer, d.communications); } catch (e) {}
       return;
     }
     if (!$('#view-detail').classList.contains('hidden') && state.currentId) { openCustomer(state.currentId); }
@@ -731,7 +745,7 @@
     var tbl = $('#recTable'); if (!tbl) return;
     var items = state.recItems || [];
     if (!items.length) { tbl.innerHTML = '<div class="empty">当前规则下暂无推荐</div>'; var m0 = $('#recMeta'); if (m0) m0.innerHTML = ''; return; }
-    var t = buildCustomerRows(items);
+    var t = buildCustomerRows(items, 'recommend');
     tbl.innerHTML = '<div class="table-wrap"><table class="table"><thead><tr>' + t.ths + '</tr></thead><tbody>' + t.rows + '</tbody></table></div>';
     var m = $('#recMeta');
     if (m) m.innerHTML = '<b style="color:#28374a">今日推荐 ' + items.length + ' 位</b><span>· 候选 ' + (state.recTotal || items.length) + ' 位 · 可展开查看/编辑沟通记录</span>';
@@ -1110,7 +1124,7 @@
     pickRuleGrade: pickRuleGrade, toggleRule: toggleRule, saveRules: saveRules,
     onFilePick: onFilePick, doImport: doImport, doExport: doExport, pickExp: pickExp, deleteBatch: deleteBatch,
     adminTab: adminTab, editAdminField: editAdminField, addTag: addTag, saveTag: saveTag, delTag: delTag, addUser: addUser, saveUser: saveUser, editUser: editUser, updateUser: updateUser, resetPwd: resetPwd, toggleUser: toggleUser, delUser: delUser, deleteBatch2: deleteBatch2,
-    closeModal: closeModal, createBackup: createBackup, deleteBackup: deleteBackup, closeTab: closeTab, exportContacted: exportContacted,
+    closeModal: closeModal, createBackup: createBackup, deleteBackup: deleteBackup, closeTab: closeTab, exportContacted: exportContacted, loadSideStats: loadSideStats,
   };
 
   function killAutocomplete(root) {
@@ -1136,6 +1150,7 @@
     // 导航绑定
     $$('.nav-item[data-view]').forEach(function (b) { b.addEventListener('click', function () { nav(b.dataset.view); }); });
     nav('dashboard');
+    loadSideStats();
     killAutocomplete();
     new MutationObserver(function (ms) { ms.forEach(function () { killAutocomplete(); }); })
       .observe(document.getElementById('modalRoot') || document.body, { childList: true, subtree: true });
