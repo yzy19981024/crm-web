@@ -407,13 +407,19 @@
       '<form onsubmit="App.saveCustomer(event,\'' + id + '\')"><div class="modal-b">' + customerForm(d.customer) + '</div>' +
       '<div class="modal-f"><button type="button" class="btn ghost" onclick="App.closeModal()">取消</button><button class="btn" type="submit">保存</button></div></form>');
   }
+  function readForm(f, keys) {
+    var data = {};
+    keys.forEach(function (k) {
+      var el = f.querySelector('[name="' + k + '"]') || f.querySelector('[data-f="' + k + '"]') || f[k];
+      if (el && el.value !== undefined) data[k] = el.value;
+    });
+    return data;
+  }
   async function saveCustomer(e, id) {
     e.preventDefault();
-    var f = e.target, data = {};
-    ['customer_name', 'customer_unit', 'data_source', 'grade', 'province', 'city', 'address', 'contact_name', 'phone_raw', 'instrument_models', 'product_families', 'other_info'].forEach(function (k) {
-      if (f[k]) data[k] = f[k].value;
-    });
-    if (!data.customer_name.trim()) return toast('客户名称必填', 'err');
+    var f = e.target;
+    var data = readForm(f, ['customer_name', 'customer_unit', 'data_source', 'grade', 'province', 'city', 'address', 'contact_name', 'phone_raw', 'instrument_models', 'product_families', 'other_info']);
+    if (!data.customer_name || !String(data.customer_name).trim()) { toast('客户名称必填', 'err'); return; }
     try {
       if (id) await api('/api/customers/' + encodeURIComponent(id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
       else await api('/api/customers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
@@ -1077,7 +1083,9 @@
       el.setAttribute('autocorrect', 'off');
       el.setAttribute('autocapitalize', 'off');
       el.setAttribute('spellcheck', 'false');
-      if (el.name) el.setAttribute('name', 'nc_' + Math.random().toString(36).slice(2, 8));
+      el.setAttribute('autocomplete', 'off');
+      el.setAttribute('data-lpignore', 'true');
+      el.setAttribute('data-form-type', 'other');
     });
   }
   window.killAutocomplete = killAutocomplete;
