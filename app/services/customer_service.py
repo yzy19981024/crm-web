@@ -116,7 +116,7 @@ def query_customers(conn, user, f):
     size = min(50000, max(1, int(f.get("size") or 20)))
     rows = [dict(r) for r in conn.execute(
         f"""SELECT c.customer_id,c.customer_name,c.customer_unit,c.data_source,c.province,c.city,c.address,c.contact_name,
-                   c.phone_raw,c.phone_normalized,c.grade,c.status,c.customer_source_type,
+                   c.phone_raw,c.phone_normalized,c.grade,c.status,c.customer_source_type,c.other_info,
                    c.instrument_models,c.product_families,c.engineer,c.communication_count,
                    c.last_communication_date,c.owner_user_id,c.created_at,c.updated_at,
                    u.display_name AS owner_name

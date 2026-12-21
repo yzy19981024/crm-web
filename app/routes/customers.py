@@ -85,12 +85,12 @@ def create_customer(data: dict, user=Depends(get_current_user)):
         conn.execute(
             """INSERT INTO customers(customer_id,customer_name,customer_unit,data_source,province,city,address,contact_name,phone_raw,
                 phone_normalized,customer_source_type,source_types,instrument_models,product_families,engineer,
-                grade,grade_updated_at,status,owner_user_id,note)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now','localtime'),'active',?,?)""",
+                grade,grade_updated_at,status,owner_user_id,note,other_info)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now','localtime'),'active',?,?,?)""",
             (cid, name, data.get("customer_unit"), data.get("data_source"), data.get("province"), data.get("city"), data.get("address"), data.get("contact_name"),
              phone, digits(phone), data.get("customer_source_type") or "手动创建", data.get("source_types"),
              data.get("instrument_models"), data.get("product_families"), data.get("engineer"),
-             _clean_grade(data.get("grade")), owner, data.get("note")),
+             _clean_grade(data.get("grade")), owner, data.get("note"), data.get("other_info")),
         )
         log_action(conn, user["user_id"], "新增客户", "customers", cid, name)
     return {"ok": True, "customer_id": cid}
@@ -105,7 +105,7 @@ def update_customer(customer_id: str, data: dict, user=Depends(get_current_user)
         fields, vals = [], []
         for key in ["customer_name", "customer_unit", "data_source", "province", "city", "address", "contact_name", "phone_raw",
                     "customer_source_type", "source_types", "instrument_models", "product_families",
-                    "engineer", "note"]:
+                    "engineer", "note", "other_info"]:
             if key in data:
                 fields.append(f"{key}=?"); vals.append(data[key])
         if "grade" in data:

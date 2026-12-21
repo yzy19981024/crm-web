@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS customers (
     communication_count    INTEGER NOT NULL DEFAULT 0,
     last_communication_date TEXT,
     note                   TEXT,
+    other_info             TEXT,
     created_at             TEXT NOT NULL DEFAULT (datetime('now','localtime')),
     updated_at             TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );

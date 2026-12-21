@@ -158,20 +158,22 @@
   /* ---------------- 列显示选项 ---------------- */
   var COLS = [
     { key: 'name', label: '客户联系人', def: true },
-    { key: 'unit', label: '客户单位', def: false },
-    { key: 'data_source', label: '数据源', def: false },
-    { key: 'region', label: '省市', def: true },
+    { key: 'unit', label: '客户单位', def: true },
     { key: 'phone', label: '联系电话', def: true },
-    { key: 'grade', label: '分级', def: true },
+    { key: 'address', label: '地址', def: true },
     { key: 'comm', label: '沟通次数', def: true },
-    { key: 'last', label: '最近沟通', def: true }
+    { key: 'last', label: '最近沟通', def: true },
+    { key: 'grade', label: '分级', def: true },
+    { key: 'region', label: '省市', def: false },
+    { key: 'data_source', label: '数据源', def: false },
+    { key: 'other_info', label: '其他信息', def: false }
   ];
   function defaultCols() { var o = {}; COLS.forEach(function (c) { o[c.key] = c.def; }); return o; }
   function loadCols() {
-    try { var raw = localStorage.getItem('crm_cols'); if (raw) { var o = JSON.parse(raw), d = defaultCols(); COLS.forEach(function (c) { if (typeof o[c.key] === 'boolean') d[c.key] = o[c.key]; }); return d; } } catch (e) {}
+    try { var raw = localStorage.getItem('crm_cols_v2'); if (raw) { var o = JSON.parse(raw), d = defaultCols(); COLS.forEach(function (c) { if (typeof o[c.key] === 'boolean') d[c.key] = o[c.key]; }); return d; } } catch (e) {}
     return defaultCols();
   }
-  function saveCols() { try { localStorage.setItem('crm_cols', JSON.stringify(state.cols)); } catch (e) {} }
+  function saveCols() { try { localStorage.setItem('crm_cols_v2', JSON.stringify(state.cols)); } catch (e) {} }
   function colPanelHTML() {
     return '<span class="mini muted" style="margin-right:4px">显示列：</span>' + COLS.map(function (c) {
       return '<label class="colchk"><input type="checkbox" ' + (state.cols[c.key] ? 'checked' : '') + ' onchange="App.setCol(\'' + c.key + '\',this.checked)"> ' + c.label + '</label>';
@@ -179,13 +181,15 @@
   }
   function colCell(key, r) {
     if (key === 'name') return '<button class="link cname-btn" onclick="App.toggleCustomer(\'' + r.customer_id + '\')">' + esc(short(r.customer_name, 20)) + '</button><div class="mini muted">' + esc(r.customer_id) + '</div>';
-    if (key === 'unit') return '<span class="mini">' + esc(short(r.customer_unit || '—', 30)) + '</span>';
-    if (key === 'data_source') return '<span class="mini">' + esc(r.data_source || '—') + '</span>';
-    if (key === 'region') return '<span class="mini">' + esc((r.province || '—') + ' · ' + (r.city || '未填')) + '</span>';
-    if (key === 'phone') return '<span class="mini">' + esc(r.phone_raw || '—') + '</span>';
+    if (key === 'unit') return '<span class="cell-strong">' + esc(short(r.customer_unit || '—', 30)) + '</span>';
+    if (key === 'phone') return '<span class="cell-strong">' + esc(r.phone_raw || '—') + '</span>';
+    if (key === 'address') return '<span class="cell-strong" title="' + esc(r.address || '') + '">' + esc(short(r.address || '—', 34)) + '</span>';
+    if (key === 'comm') return '<span class="pill cell-strong">' + r.communication_count + ' 次</span>';
+    if (key === 'last') return '<span class="cell-strong">' + (r.last_communication_date ? esc(r.last_communication_date) : '<span class="date-missing">日期缺失</span>') + '</span>';
     if (key === 'grade') return gradeSelect(r);
-    if (key === 'comm') return '<span class="pill">' + r.communication_count + ' 次</span>';
-    if (key === 'last') return '<span class="mini">' + (r.last_communication_date ? esc(r.last_communication_date) : '<span class="date-missing">日期缺失</span>') + '</span>';
+    if (key === 'region') return '<span class="mini">' + esc((r.province || '—') + ' · ' + (r.city || '未填')) + '</span>';
+    if (key === 'data_source') return '<span class="mini">' + esc(r.data_source || '—') + '</span>';
+    if (key === 'other_info') return '<span class="mini" title="' + esc(r.other_info || '') + '">' + esc(short(r.other_info || '—', 30)) + '</span>';
     return '';
   }
   function toggleColPanel(panelId) { var p = $('#' + (panelId || 'colPanel')); if (p) p.classList.toggle('hidden'); }
@@ -365,7 +369,8 @@
       '<div class="mfld"><label>联系人</label><input name="contact_name" value="' + esc(c.contact_name || '') + '"></div>' +
       '<div class="mfld"><label>联系电话</label><input name="phone_raw" value="' + esc(c.phone_raw || '') + '"></div>' +
       '<div class="mfld"><label>仪器型号</label><input name="instrument_models" value="' + esc(c.instrument_models || '') + '"></div>' +
-      '<div class="mfld"><label>产品族/品名</label><input name="product_families" value="' + esc(c.product_families || '') + '"></div>';
+      '<div class="mfld"><label>产品族/品名</label><input name="product_families" value="' + esc(c.product_families || '') + '"></div>' +
+      '<div class="mfld full"><label>客户其他信息</label><textarea name="other_info" style="min-height:56px">' + esc(c.other_info || '') + '</textarea></div>';
   }
   function newCustomer() {
     openModal('<div class="modal-h"><div><b>新增客户</b><div class="sub">手动创建客户档案</div></div><button class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
@@ -382,7 +387,7 @@
   async function saveCustomer(e, id) {
     e.preventDefault();
     var f = e.target, data = {};
-    ['customer_name', 'customer_unit', 'data_source', 'grade', 'province', 'city', 'address', 'contact_name', 'phone_raw', 'instrument_models', 'product_families'].forEach(function (k) {
+    ['customer_name', 'customer_unit', 'data_source', 'grade', 'province', 'city', 'address', 'contact_name', 'phone_raw', 'instrument_models', 'product_families', 'other_info'].forEach(function (k) {
       if (f[k]) data[k] = f[k].value;
     });
     if (!data.customer_name.trim()) return toast('客户名称必填', 'err');
@@ -404,8 +409,8 @@
   }
 
   /* ---------------- 列表内展开：客户信息 + 沟通记录 ---------------- */
-  function kvrow(k, v) { return '<div class="kv"><div class="k">' + k + '</div><div class="v">' + fmt(v) + '</div></div>'; }
-  function kvEdit(field, label, value) { return '<div class="kv"><div class="k">' + label + '</div><div class="v"><span class="editable" title="点击修改" onclick="App.editField(\'' + field + '\', this)">' + fmt(value) + '</span></div></div>'; }
+  function kvrow(k, v, cls) { return '<div class="kv ' + (cls || '') + '"><div class="k">' + k + '</div><div class="v">' + fmt(v) + '</div></div>'; }
+  function kvEdit(field, label, value, cls) { return '<div class="kv ' + (cls || '') + '"><div class="k">' + label + '</div><div class="v"><span class="editable" title="点击修改" onclick="App.editField(\'' + field + '\', this)">' + fmt(value) + '</span></div></div>'; }
   function attChips(m) {
     var atts = (m.attachments || []).map(function (a) { return '<a class="att-chip" href="/api/attachments/' + a.attachment_id + '">📎 ' + esc(short(a.filename, 18)) + '</a><button class="att-del" title="删除" onclick="App.deleteAttach(' + a.attachment_id + ')">×</button>'; }).join('');
     return atts ? '<div class="att-list">' + atts + '</div>' : '';
@@ -427,10 +432,12 @@
       '<button class="btn ghost sm" onclick="App.exportCustomerComms(\'' + c.customer_id + '\')">导出沟通</button>' +
       '<button class="btn sm" onclick="App.openAddComm(\'' + c.customer_id + '\')">＋ 新增沟通</button>' +
       '<button class="btn danger sm" onclick="App.deleteCustomer(\'' + c.customer_id + '\')">删除</button></div></div>' +
-      '<div class="pgrid">' + kvEdit('customer_name', '客户联系人', c.customer_name) + kvEdit('customer_unit', '客户单位', c.customer_unit) + kvEdit('data_source', '数据源', c.data_source) +
-      kvEdit('province', '省份', c.province) + kvEdit('city', '城市', c.city) + kvEdit('address', '地址', c.address) +
-      kvEdit('phone_raw', '联系电话', c.phone_raw) + kvEdit('instrument_models', '仪器型号', c.instrument_models) + kvEdit('product_families', '产品族', c.product_families) +
-      kvEdit('engineer', '服务工程师', c.engineer) + kvrow('沟通次数', c.communication_count) + kvrow('最近沟通', c.last_communication_date) + '</div>' +
+      '<div class="pgrid">' + kvEdit('customer_name', '客户联系人', c.customer_name, 'primary') + kvEdit('customer_unit', '客户单位', c.customer_unit, 'primary') +
+      kvEdit('phone_raw', '联系电话', c.phone_raw, 'primary') + kvEdit('address', '地址', c.address, 'primary') +
+      kvrow('沟通次数', c.communication_count, 'primary') + kvrow('最近沟通', c.last_communication_date, 'primary') +
+      kvEdit('province', '省份', c.province) + kvEdit('city', '城市', c.city) + kvEdit('data_source', '数据源', c.data_source) +
+      kvEdit('instrument_models', '仪器型号', c.instrument_models) + kvEdit('product_families', '产品族', c.product_families) +
+      kvEdit('engineer', '服务工程师', c.engineer) + kvEdit('other_info', '客户其他信息', c.other_info, 'full') + '</div>' +
       '<div class="panel-tl"><b>沟通记录（' + (comms || []).length + ' 轮）</b><div class="tl">' + tl + '</div></div>';
   }
   function editField(field, el) {
