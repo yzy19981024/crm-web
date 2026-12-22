@@ -21,10 +21,12 @@
 | 前台改 / 删 | 每行「编辑 / 删除」，删除为软删除（可恢复） |
 | 新增沟通记录 | 详情页弹窗：时间、内容、**自动生成轮次**、通话结果、**修改客户分级**、下次跟进 |
 | 沟通日期补录 | 编辑沟通记录可补录日期；列表对无日期记录标红「日期缺失」 |
-| 每日推荐 | 按「距最后沟通 ≥ N 天 + 包含分级 + 每日上限」规则推荐；**候选总数 N / 今日推荐 M 分开展示**；规则管理员可配置；可导出名单 |
+| 每日推荐 | 按「距最后沟通 ≥ N 天 + 包含分级 + 每日上限」规则推荐；**候选总数 N / 今日推荐 M 分开展示**；**当日名单快照冻结、不递补**（重新保存规则后才重算）；规则管理员可配置；可导出名单；右侧提供「今日联系客户」入口 |
 | 沟通附件 | 每条沟通记录可上传/下载/删除附件（≤25MB/个），详情时间线内展示 |
 | 沟通记录导出 | 单客户一键导出沟通记录；也可按当前筛选批量导出全部沟通记录 |
-| 统计报表 | 沟通趋势、分级分布、省份分布、沟通次数分布、通话结果、距今天数分布、来源分布、活跃客户 TOP、负责人分布 |
+| 统计报表 | 沟通趋势、分级分布、省份分布、沟通次数分布、通话结果、距今天数分布、来源分布、活跃客户 TOP、负责人分布；含「今日/本月联系客户」清单与标准表下载 |
+| 今日联系客户 | 推荐页入口打开独立标签页，展示当天有沟通记录的客户与沟通内容摘要，可下载标准表（与统计报表导出为同一份表，命名 `yyyy-MM-dd客户沟通记录（n）.xlsx`） |
+| 无感实时同步 | 数据变更与后台定时校验时**只更新变化的行/卡片**，不整页重建、无加载闪烁，保留滚动位置与展开状态 |
 | 新客户导入 | Excel 上传 + 字段映射 + 去重；**两种模板：两 Sheet（客户+沟通）/ 单表宽表** |
 | 模板下载 | 两种模板均可下载（含说明页） |
 | 数据库导出 | 全库 / 当前筛选；Excel（客户/沟通/合并宽表三 Sheet）或 CSV；销售仅导出自己客户 |
@@ -109,12 +111,12 @@ crm_app/
 - 认证：`POST /api/auth/login|register|logout`，`GET /api/auth/me`
 - 客户：`GET/POST /api/customers`，`GET/PUT/DELETE /api/customers/{id}`，`GET /api/customers/meta`
 - 沟通：`GET/POST /api/customers/{id}/communications`，`PUT/DELETE /api/communications/{id}`
-- 推荐：`GET /api/recommend`，`GET/PUT /api/settings/recommend`，`GET /api/export-recommend`
+- 推荐：`GET /api/recommend`（当日快照冻结），`GET/PUT /api/settings/recommend`（PUT 后名单重算），`GET /api/export-recommend`
 - 导入导出：`GET /api/template?mode=two_sheet|wide`，`POST /api/import`，`GET /api/export`，`GET /api/batches`
 - 管理：`GET/POST/PUT/DELETE /api/admin/users`，`GET /api/admin/logs`
 - 附件：`POST /api/communications/{id}/attachments`，`GET/DELETE /api/attachments/{id}`
 - 沟通导出：`GET /api/customers/{id}/communications/export`，`GET /api/export-communications`
-- 报表：`GET /api/reports`
+- 报表：`GET /api/reports`，`GET /api/reports/contacted-today`（今日联系客户清单）
 - 工作台：`GET /api/dashboard`
 
 ---
