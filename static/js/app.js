@@ -56,11 +56,13 @@
 
   async function api(url, opts) {
     opts = opts || {};
+    var method = String((opts.method || 'GET')).toUpperCase();
     var r = await fetch(url, opts);
     if (r.status === 401) { location.href = '/login'; throw new Error('未登录'); }
     var d = null;
     try { d = await r.json(); } catch (e) { d = {}; }
     if (!r.ok) throw new Error((d && d.detail) || ('请求失败 ' + r.status));
+    if (method !== 'GET' && url.indexOf('/api/version') < 0) markDataChanged();
     return d;
   }
   function qs(obj) {
@@ -133,6 +135,82 @@
       state.currentView = null;
       nav(TABS.indexOf(next) >= 0 ? next : 'dashboard');
     } else renderTabbar();
+  }
+
+  /* ---------------- 实时刷新 ---------------- */
+  var _verTimer = null, _lastVer = null, _refreshing = false, _dirty = false;
+
+  function isBusyEditing() {
+    if ($('#modalRoot').children.length) return true;
+    var a = document.activeElement;
+    if (!a || a === document.body) return false;
+    var tag = (a.tagName || '').toLowerCase();
+    if ((tag === 'input' || tag === 'textarea' || tag === 'select') && a.closest && a.closest('.view')) return true;
+    if (a.isContentEditable) return true;
+    return false;
+  }
+
+  var _soonTimer = null;
+  function markDataChanged() {
+    _dirty = true;
+    if (_soonTimer) clearTimeout(_soonTimer);
+    _soonTimer = setTimeout(function () {
+      _soonTimer = null;
+      refreshAll({ force: true }).then(function () { syncVersion(true); });
+    }, 300);
+  }
+
+  async function refreshAll(opts) {
+    opts = opts || {};
+    if (_refreshing) { _dirty = true; return false; }
+    if (!opts.force && opts.background && isBusyEditing()) { _dirty = true; return false; }
+    var v = state.currentView;
+    if (!v || v === 'import' || v === 'admin') { await loadSideStats(); return false; }
+    if (!$('#view-detail').classList.contains('hidden') && state.currentId && v === 'detail') {
+      try { await openCustomer(state.currentId); } catch (e) {}
+      await loadSideStats(); return true;
+    }
+    _refreshing = true;
+    var y = window.scrollY, focusSel = null;
+    try {
+      await loadSideStats();
+      if (v === 'customers') { if ($('#custTable')) await loadCustomers(); }
+      else if (v === 'recommend') { if ($('#view-recommend') && !$('#view-recommend').classList.contains('hidden')) await renderRecommend(); }
+      else if (v === 'dashboard') { if (!$('#view-dashboard').classList.contains('hidden')) await renderDashboard(); }
+      else if (v === 'reports') { if (!$('#view-reports').classList.contains('hidden')) await renderReports(); }
+    } catch (e) {}
+    finally { _refreshing = false; _dirty = false; }
+    window.scrollTo(0, y);
+    return true;
+  }
+
+  async function syncVersion(store) {
+    try {
+      var r = await api('/api/version');
+      if (store) _lastVer = r.v;
+      return r.v === _lastVer;
+    } catch (e) { return true; }
+  }
+
+  function startAutoRefresh() {
+    if (_verTimer) clearInterval(_verTimer);
+    syncVersion(true);
+    _verTimer = setInterval(async function () {
+      if (document.hidden || _refreshing) return;
+      try {
+        var same = await syncVersion(false);
+        if (!same || _dirty) { await refreshAll({ background: true }); }
+      } catch (e) {}
+    }, 10000);
+    // 切回页面/窗口聚焦时立即核对一次
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshIfChanged(); });
+    window.addEventListener('focus', function () { refreshIfChanged(); });
+  }
+
+  async function refreshIfChanged() {
+    if (_refreshing) return;
+    var same = await syncVersion(false);
+    if (!same || _dirty) await refreshAll({ background: true });
   }
 
   async function loadSideStats() {
@@ -630,14 +708,10 @@
       row.classList.add('hidden'); if (state.expandedId === id && state.expandedPrefix === prefix) { state.expandedId = null; state.expandedPrefix = null; }
     }
   }
-  async function reloadCurrent() {
-    if (state.expandedId) {
-      var id = state.expandedId;
-      var pref = state.expandedPrefix || (state.currentView === 'recommend' ? 'recommend' : 'customers');
-      try { var d = await api('/api/customers/' + encodeURIComponent(id)); state.currentCustomer = d.customer; window.__curComms = d.communications; var p = $('#cpanel-' + pref + '-' + id); if (p) p.innerHTML = customerPanelHTML(d.customer, d.communications); } catch (e) {}
-      return;
-    }
-    if (!$('#view-detail').classList.contains('hidden') && state.currentId) { openCustomer(state.currentId); }
+  async function reloadCurrent(silent) {
+    // 列表、展开面板、左侧统计一起刷新
+    await refreshAll({ force: true });
+    await syncVersion(true);
   }
 
   function openAddComm(id) {
@@ -1125,6 +1199,7 @@
     onFilePick: onFilePick, doImport: doImport, doExport: doExport, pickExp: pickExp, deleteBatch: deleteBatch,
     adminTab: adminTab, editAdminField: editAdminField, addTag: addTag, saveTag: saveTag, delTag: delTag, addUser: addUser, saveUser: saveUser, editUser: editUser, updateUser: updateUser, resetPwd: resetPwd, toggleUser: toggleUser, delUser: delUser, deleteBatch2: deleteBatch2,
     closeModal: closeModal, createBackup: createBackup, deleteBackup: deleteBackup, closeTab: closeTab, exportContacted: exportContacted, loadSideStats: loadSideStats,
+    refreshAll: refreshAll, reloadCurrent: reloadCurrent, startAutoRefresh: startAutoRefresh, refreshIfChanged: refreshIfChanged,
   };
 
   function killAutocomplete(root) {
@@ -1151,6 +1226,8 @@
     $$('.nav-item[data-view]').forEach(function (b) { b.addEventListener('click', function () { nav(b.dataset.view); }); });
     nav('dashboard');
     loadSideStats();
+    startAutoRefresh();
+    setInterval(function () { if (!document.hidden) loadSideStats(); }, 30000);
     killAutocomplete();
     new MutationObserver(function (ms) { ms.forEach(function () { killAutocomplete(); }); })
       .observe(document.getElementById('modalRoot') || document.body, { childList: true, subtree: true });

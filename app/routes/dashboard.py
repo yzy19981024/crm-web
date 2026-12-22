@@ -40,3 +40,21 @@ def dashboard(user=Depends(get_current_user)):
         "recommend_count": len(rec), "recommend_total": rec_total, "grade_distribution": grade, "trend": trend,
         "recommend_top": rec[:5], "rules": rules, "today": date.today().isoformat(),
     }
+
+@router.get("/version")
+def version(user=Depends(get_current_user)):
+    """数据版本签名：任何增删改都会改变它，供前端轮询做实时更新。"""
+    with db() as conn:
+        row = conn.execute(
+            """SELECT
+                 (SELECT COUNT(*) FROM customers),
+                 (SELECT COUNT(*) FROM communications),
+                 (SELECT COALESCE(MAX(updated_at),'') FROM customers),
+                 (SELECT COALESCE(MAX(created_at),'') FROM communications),
+                 (SELECT COALESCE(SUM(status='active'),0) FROM customers),
+                 (SELECT COALESCE(MAX(communication_date),'') FROM communications),
+                 (SELECT COUNT(*) FROM tags),
+                 (SELECT COUNT(*) FROM customer_tags)"""
+        ).fetchone()
+    sig = "|".join(str(x) for x in row)
+    return {"ok": True, "v": sig, "server_time": date.today().isoformat()}
