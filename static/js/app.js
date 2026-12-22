@@ -543,16 +543,16 @@
     var d;
     try { d = await api('/api/customers/' + encodeURIComponent(id)); } catch (e) { el.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
     var c = d.customer, comms = d.communications || [];
-    state.currentCustomer = c;
+    state.currentCustomer = c; window.__curComms = comms;
     var pc = (c.province || '') + ' ' + (c.city || '');
     var tags = '<span class="pill">' + esc(c.customer_source_type || '—') + '</span> <span class="pill">' + esc(short(c.instrument_models, 16) || '—') + '</span> <span class="pill">负责人：' + esc(c.owner_name || '—') + '</span>';
     var tl = comms.map(function (m) {
       var ga = m.grade_after ? gp(m.grade_after) : '';
       var missing = m.communication_date ? '' : '<span class="date-missing">· 日期缺失（可补录）</span>';
       var atts = (m.attachments || []).map(function (a) { return '<a class="att-chip" href="/api/attachments/' + a.attachment_id + '">📎 ' + esc(short(a.filename, 20)) + '</a><button class="att-del" title="删除" onclick="App.deleteAttach(' + a.attachment_id + ')">×</button>'; }).join('');
-      return '<div class="tl-item"><div class="tl-top"><span class="tl-round">第 ' + m.round_number + ' 轮</span><span class="tl-date">' + (m.communication_date ? esc(m.communication_date) : '日期缺失') + missing + '</span>' + ga +
+      return '<div class="tl-item"><div class="tl-top"><span class="tl-round editable" title="点击修改轮次" onclick="App.editRound(\'' + m.communication_id + '\', this)">第 ' + m.round_number + ' 轮</span><span class="tl-date">' + (m.communication_date ? esc(m.communication_date) : '日期缺失') + missing + '</span>' + ga +
         '<span style="margin-left:auto;display:flex;gap:5px"><button class="btn ghost sm" onclick="App.uploadAttach(\'' + m.communication_id + '\')">附件</button><button class="btn ghost sm" onclick="App.editComm(\'' + m.communication_id + '\')">编辑</button><button class="btn danger sm" onclick="App.deleteComm(\'' + m.communication_id + '\')">删除</button></span></div>' +
-        '<div class="tl-body">' + esc(m.content || '（空）') + (m.contact_result ? '<div class="mini muted" style="margin-top:4px">通话结果：' + esc(m.contact_result) + (m.next_follow_up_date ? ' · 下次跟进：' + esc(m.next_follow_up_date) : '') + '</div>' : '') + (atts ? '<div class="att-list">' + atts + '</div>' : '') + '</div></div>';
+        '<div class="tl-body">' + esc(m.content || '（空）') + '<div class="mini muted" style="margin-top:4px">通话结果：<span class="editable cr-edit" title="点击修改通话结果" onclick="App.editContactResult(\'' + m.communication_id + '\', this)">' + esc(m.contact_result || '未填写') + '</span>' + (m.next_follow_up_date ? ' · 下次跟进：' + esc(m.next_follow_up_date) : '') + '</div>' + (atts ? '<div class="att-list">' + atts + '</div>' : '') + '</div></div>';
     }).join('') || '<div class="empty">暂无沟通记录</div>';
     var gap = '—';
     if (c.last_communication_date) { var dd = (new Date(c.last_communication_date) - new Date(new Date().toISOString().slice(0, 10))) / 86400000; gap = Math.round(-dd); }
@@ -646,11 +646,11 @@
     var tl = (comms || []).map(function (m) {
       var ga = m.grade_after ? gp(m.grade_after) : '';
       var miss = m.communication_date ? '' : '<span class="date-missing"> · 日期缺失（可补录）</span>';
-      return '<div class="tl-item"><div class="tl-top"><span class="tl-round">第 ' + m.round_number + ' 轮</span>' +
+      return '<div class="tl-item"><div class="tl-top"><span class="tl-round editable" title="点击修改轮次" onclick="App.editRound(\'' + m.communication_id + '\', this)">第 ' + m.round_number + ' 轮</span>' +
         '<span class="tl-date"><span class="editable" title="点击修改日期" onclick="App.editCommDate(\'' + m.communication_id + '\', this)">' + (m.communication_date ? esc(m.communication_date) : '日期缺失') + '</span>' + miss + '</span>' + ga +
         '<span style="margin-left:auto;display:flex;gap:5px"><button class="btn ghost sm" onclick="App.uploadAttach(\'' + m.communication_id + '\')">附件</button>' +
         '<button class="btn danger sm" onclick="App.deleteComm(\'' + m.communication_id + '\')">删除</button></span></div>' +
-        '<div class="tl-body"><div class="editable-comm" title="点击修改内容" onclick="App.editCommInline(\'' + m.communication_id + '\', this)">' + esc(m.content || '（空）') + '</div>' + (m.contact_result ? '<div class="mini muted" style="margin-top:4px">通话结果：' + esc(m.contact_result) + (m.next_follow_up_date ? ' · 下次跟进：' + esc(m.next_follow_up_date) : '') + '</div>' : '') + attChips(m) + '</div></div>';
+        '<div class="tl-body"><div class="editable-comm" title="点击修改内容" onclick="App.editCommInline(\'' + m.communication_id + '\', this)">' + esc(m.content || '（空）') + '</div>' + '<div class="mini muted" style="margin-top:4px">通话结果：<span class="editable cr-edit" title="点击修改通话结果" onclick="App.editContactResult(\'' + m.communication_id + '\', this)">' + esc(m.contact_result || '未填写') + '</span>' + (m.next_follow_up_date ? ' · 下次跟进：' + esc(m.next_follow_up_date) : '') + '</div>' + attChips(m) + '</div></div>';
     }).join('') || '<div class="empty">暂无沟通记录</div>';
     return '<div class="cust-panel-head"><div><b>' + esc(c.customer_name) + '</b> ' + gradeSelect(c) + ' ' + tagChips(c) + '</div>' +
       '<div class="rowact"><button class="btn ghost sm" onclick="App.editTags(\'' + c.customer_id + '\')">标签</button>' +
@@ -752,6 +752,46 @@
     }
     inp.addEventListener('blur', function () { finish(false); });
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } else if (e.key === 'Escape') { finish(true); } });
+  }
+  function editRound(cid, el) {
+    var cur = (el.textContent.match(/\d+/) || [])[0] || '1';
+    var inp = document.createElement('input'); inp.type = 'number'; inp.min = '1'; inp.step = '1';
+    inp.value = cur; inp.className = 'inline-input'; inp.style.width = '78px';
+    el.replaceWith(inp); inp.focus(); inp.select();
+    var done = false;
+    function finish(cancel) {
+      if (done) return; done = true;
+      var v = parseInt(inp.value, 10);
+      if (cancel || !v || String(v) === String(cur)) { refreshAfterCommChange(); return; }
+      api('/api/communications/' + encodeURIComponent(cid), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ round_number: v }) })
+        .then(function () { toast('轮次已改为第 ' + v + ' 轮'); refreshAfterCommChange(); })
+        .catch(function (e) { toast(e.message, 'err'); refreshAfterCommChange(); });
+    }
+    inp.addEventListener('blur', function () { finish(false); });
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } else if (e.key === 'Escape') { finish(true); } });
+  }
+  var CONTACT_RESULTS = ['接通 · 有效沟通', '未接听', '挂断', '微信沟通'];
+  function editContactResult(cid, el) {
+    var cur = el.textContent.trim(); if (cur === '未填写') cur = '';
+    var sel = document.createElement('select'); sel.className = 'inline-select';
+    var list = [''].concat(CONTACT_RESULTS);
+    if (cur && list.indexOf(cur) < 0) list.push(cur);
+    list.forEach(function (v) {
+      var o = document.createElement('option'); o.value = v; o.textContent = v || '未选择'; if (v === cur) o.selected = true; sel.appendChild(o);
+    });
+    el.replaceWith(sel); sel.focus();
+    var done = false;
+    function finish() {
+      if (done) return; done = true;
+      var v = sel.value;
+      if (v === cur) { refreshAfterCommChange(); return; }
+      api('/api/communications/' + encodeURIComponent(cid), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contact_result: v }) })
+        .then(function () { toast(v ? '通话结果已更新' : '已清空通话结果'); refreshAfterCommChange(); })
+        .catch(function (e) { toast(e.message, 'err'); refreshAfterCommChange(); });
+    }
+    sel.addEventListener('change', finish);
+    sel.addEventListener('blur', function () { setTimeout(finish, 0); });
+    sel.addEventListener('keydown', function (e) { if (e.key === 'Escape') { done = true; refreshAfterCommChange(); } });
   }
   function saveGrade(id, sel) {
     var g = sel.value;
@@ -865,10 +905,14 @@
     var c = state.currentCustomer || {};
     var opt = function (v, label, cur) { return '<option value="' + v + '" ' + ((cur || '') === v ? 'selected' : '') + '>' + label + '</option>'; };
     var today = new Date().toISOString().slice(0, 10);
+    var nextR = (c.communication_count || 0) + 1, maxR = nextR;
+    (window.__curComms || []).forEach(function (m) { if (m && m.round_number > maxR) maxR = m.round_number; });
+    var roundOpts = '<option value="auto" selected>自动（第 ' + nextR + ' 轮）</option>';
+    for (var ri = 1; ri <= maxR + 1; ri++) roundOpts += '<option value="' + ri + '">第 ' + ri + ' 轮</option>';
     openModal('<div class="modal-h"><div><b>新增沟通记录</b><div class="sub">客户：' + esc(short(c.customer_name || '', 24)) + ' · ' + esc(id) + '</div></div><button class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
       '<form onsubmit="App.saveComm(event,\'' + id + '\')"><div class="modal-b">' +
         '<div class="mfld"><label>沟通时间</label><input type="date" name="communication_date" value="' + today + '"></div>' +
-        '<div class="mfld"><label>沟通轮次（自动生成）</label><input value="自动（当前第 ' + ((c.communication_count || 0) + 1) + ' 轮）" disabled><span class="hint">轮次 = 该客户现有最大轮次 + 1</span></div>' +
+        '<div class="mfld"><label>沟通轮次</label><select name="round_number">' + roundOpts + '</select><span class="hint">默认“自动”= 该客户现有最大轮次 + 1；也可手动指定轮次</span></div>' +
         '<div class="mfld full"><label>沟通内容 *</label><textarea name="content" placeholder="记录本次通话要点、客户需求、后续安排…"></textarea></div>' +
         '<div class="mfld"><label>通话结果</label><select name="contact_result">' + opt('', '未选择') + opt('接通 · 有效沟通', '接通 · 有效沟通') + opt('未接听', '未接听') + opt('挂断', '挂断') + opt('微信沟通', '微信沟通') + '</select></div>' +
         '<div class="mfld"><label>下次跟进日期</label><input type="date" name="next_follow_up_date"></div>' +
@@ -884,6 +928,7 @@
     e.preventDefault();
     var f = e.target, data = {
       communication_date: f.communication_date.value, content: f.content.value,
+      round_number: (f.round_number && f.round_number.value) || 'auto',
       contact_result: f.contact_result.value, next_follow_up_date: f.next_follow_up_date.value,
       grade_after: f.grade_after.value
     };
@@ -1390,7 +1435,7 @@
     applyFilters: applyFilters, resetFilters: resetFilters, toggleGrade: toggleGrade, gotoPage: gotoPage,
     openCustomer: openCustomer, newCustomer: newCustomer, editCustomer: editCustomer, saveCustomer: saveCustomer, deleteCustomer: deleteCustomer,
     openAddComm: openAddComm, saveComm: saveComm, pickGrade: pickGrade, editComm: editComm, updateComm: updateComm, deleteComm: deleteComm,
-    toggleCustomer: toggleCustomer, reloadCurrent: reloadCurrent, toggleColPanel: toggleColPanel, setCol: setCol, resetCols: resetCols, editField: editField, editCommInline: editCommInline, editCommDate: editCommDate, editGrade: editGrade, saveGrade: saveGrade, editTags: editTags, saveTags: saveTags, copyCustomer: copyCustomer, rowToggle: rowToggle,
+    toggleCustomer: toggleCustomer, reloadCurrent: reloadCurrent, toggleColPanel: toggleColPanel, setCol: setCol, resetCols: resetCols, editField: editField, editCommInline: editCommInline, editCommDate: editCommDate, editRound: editRound, editContactResult: editContactResult, editGrade: editGrade, saveGrade: saveGrade, editTags: editTags, saveTags: saveTags, copyCustomer: copyCustomer, rowToggle: rowToggle,
     uploadAttach: uploadAttach, deleteAttach: deleteAttach, exportComms: exportComms, exportCustomerComms: exportCustomerComms,
     pickRuleGrade: pickRuleGrade, toggleRule: toggleRule, saveRules: saveRules,
     onFilePick: onFilePick, doImport: doImport, doExport: doExport, pickExp: pickExp, deleteBatch: deleteBatch,
