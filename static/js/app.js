@@ -78,15 +78,45 @@
     t.appendChild(tb); tb.innerHTML = html || '';
     return Array.prototype.slice.call(tb.children);
   }
+  function paintRowCells(crow, newTr) {
+    if (!crow || !newTr) return;
+    var newTds = Array.prototype.slice.call(newTr.children);
+    newTds.forEach(function (nt, i) {
+      var cur = crow.children[i];
+      if (!cur) { crow.appendChild(nt); return; }
+      if (cur.outerHTML !== nt.outerHTML) crow.replaceChild(nt, cur);
+    });
+    while (crow.children.length > newTds.length) crow.removeChild(crow.lastElementChild);
+  }
   function patchRows(ob, html) {
     if (!ob) return;
     var desired = _rowsFromHtml(html);
-    for (var i = 0; i < desired.length; i++) {
-      var sn = desired[i], cur = ob.children[i];
-      if (cur && cur.outerHTML === sn.outerHTML) continue;
-      if (cur) ob.replaceChild(sn, cur); else ob.appendChild(sn);
-    }
-    while (ob.children.length > desired.length) ob.removeChild(ob.lastElementChild);
+    var oldNodes = Array.prototype.slice.call(ob.children);
+    var byId = {};
+    oldNodes.forEach(function (n) { if (n.id) byId[n.id] = n; });
+    var out = [];
+    desired.forEach(function (sn) {
+      var old = (sn.id && byId[sn.id]) ? byId[sn.id] : null;
+      if (!old) { out.push(sn); return; }
+      delete byId[sn.id];
+      var isDetail = sn.classList.contains('cust-detail');
+      var isRow = sn.classList.contains('cust-row');
+      if (isDetail && !old.classList.contains('hidden')) {
+        // 已展开的面板：保留原节点，避免收起/重绘造成高度塌陷和跳动
+        out.push(old); return;
+      }
+      if (isRow) {
+        // 行：只替换发生变化的单元格，节点本身与展开状态保持不变
+        paintRowCells(old, sn);
+        if (old.className !== sn.className) old.className = sn.className;
+        out.push(old); return;
+      }
+      if (old.outerHTML === sn.outerHTML) { out.push(old); return; }
+      out.push(sn);
+    });
+    oldNodes.forEach(function (n) { if (out.indexOf(n) < 0 && n.parentNode === ob) ob.removeChild(n); });
+    out.forEach(function (n, i) { if (ob.children[i] !== n) ob.insertBefore(n, ob.children[i] || null); });
+    while (ob.children.length > out.length) ob.removeChild(ob.lastElementChild);
   }
   function patchTable(container, html) {
     if (!container) return;
@@ -223,7 +253,7 @@
     if (!v || v === 'import' || v === 'admin') { await loadSideStats(); return false; }
     if (!$('#view-detail').classList.contains('hidden') && state.currentId && v === 'detail') {
       try { await openCustomer(state.currentId); } catch (e) {}
-      await loadSideStats(); return true;
+      await loadSideStats(); _dirty = false; return true;
     }
     _refreshing = true;
     var y = window.scrollY, focusSel = null;
@@ -458,8 +488,6 @@
     var fullHtml = '<div class="table-wrap"><table class="table"><thead><tr>' + t.ths + '</tr></thead><tbody>' + t.rows + '</tbody></table></div>';
     if (silent && tbl.querySelector('table')) patchTable(tbl, fullHtml); else tbl.innerHTML = fullHtml;
     renderPager(d.total, d.page, d.size);
-    if (state.expandedId && state.expandedPrefix === 'customers') { var eid = state.expandedId; state.expandedId = null; toggleCustomer(eid, 'customers'); }
-    else if (state.expandedId && state.expandedPrefix === 'recommend') { var rid = state.expandedId; state.expandedId = null; toggleCustomer(rid, 'recommend'); }
   }
 
   function renderPager(total, page, size) {
@@ -502,12 +530,16 @@
 
   /* ---------------- 客户详情 ---------------- */
   async function openCustomer(id, autoAdd) {
+    /* 同一个客户的详情重复打开时：就地静默刷新，不显示占位、不重置滚动位置 */
+    var same = (state.currentId === id) && !$('#view-detail').classList.contains('hidden');
+    var keepY = window.scrollY;
     state.currentId = id;
     $$('.nav-item[data-view]').forEach(function (b) { b.classList.remove('active'); });
     $$('.view').forEach(function (v) { v.classList.add('hidden'); });
     $('#view-detail').classList.remove('hidden');
     $('#pageTitle').textContent = TITLES.detail[0]; $('#pageSub').textContent = TITLES.detail[1];
-    var el = $('#view-detail'); el.innerHTML = '<div class="empty">加载中…</div>';
+    var el = $('#view-detail');
+    if (!same) { el.innerHTML = '<div class="empty">加载中…</div>'; window.scrollTo(0, 0); }
     var d;
     try { d = await api('/api/customers/' + encodeURIComponent(id)); } catch (e) { el.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
     var c = d.customer, comms = d.communications || [];
@@ -540,6 +572,7 @@
         '</div></div>' +
         '<div class="card"><div class="card-h"><b>沟通记录</b><span class="sub">共 ' + comms.length + ' 轮 · 按轮次排列</span></div><div class="card-b"><div class="tl">' + tl + '</div></div></div>' +
       '</div>';
+    if (same) window.scrollTo(0, keepY);
     if (autoAdd) openAddComm(c.customer_id);
   }
   function kv(k, v) { return '<div class="kv"><div class="k">' + k + '</div><div class="v">' + fmt(v) + '</div></div>'; }
@@ -592,8 +625,7 @@
       closeModal(); toast('已保存');
       if (id) {
         state.meta = null;
-        if (!$('#view-detail').classList.contains('hidden')) { openCustomer(id); }
-        else { var e = (state.expandedId === id) ? id : null; await loadCustomers(); if (e) { state.expandedId = null; toggleCustomer(e); } }
+        await refreshCustomerInPlace(id);
       } else { state.meta = null; nav('customers'); }
     } catch (ex) { toast(ex.message, 'err'); }
   }
@@ -659,7 +691,7 @@
   }
   async function saveTags(cid) {
     var ids = $$('#modalRoot .tag-pick.on').map(function (x) { return Number(x.dataset.tid); });
-    try { await api('/api/customers/' + encodeURIComponent(cid) + '/tags', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tag_ids: ids }) }); closeModal(); toast('标签已保存'); reloadCurrent(); }
+    try { await api('/api/customers/' + encodeURIComponent(cid) + '/tags', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tag_ids: ids }) }); closeModal(); toast('标签已保存'); refreshCustomerInPlace(cid); }
     catch (e) { toast(e.message, 'err'); }
   }
   async function copyCustomer(cid) {
@@ -680,11 +712,11 @@
     function finish(cancel) {
       if (done) return; done = true;
       var val = inp.value.trim();
-      if (cancel || val === old) { reloadCurrent(); return; }
+      if (cancel || val === old) { refreshCustomerInPlace(cid); return; }
       var data = {}; data[field] = val;
       api('/api/customers/' + encodeURIComponent(cid), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
-        .then(function () { toast('已保存'); state.meta = null; reloadCurrent(); })
-        .catch(function (e) { toast(e.message, 'err'); reloadCurrent(); });
+        .then(function () { toast('已保存'); state.meta = null; refreshCustomerInPlace(cid); })
+        .catch(function (e) { toast(e.message, 'err'); refreshCustomerInPlace(cid); });
     }
     inp.addEventListener('blur', function () { finish(false); });
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } else if (e.key === 'Escape') { finish(true); } });
@@ -697,11 +729,11 @@
     function finish(cancel) {
       if (done) return; done = true;
       var val = ta.value.trim();
-      if (cancel || val === old.trim()) { reloadCurrent(); return; }
-      if (!val) { toast('沟通内容不能为空', 'err'); reloadCurrent(); return; }
+      if (cancel || val === old.trim()) { refreshAfterCommChange(); return; }
+      if (!val) { toast('沟通内容不能为空', 'err'); refreshAfterCommChange(); return; }
       api('/api/communications/' + encodeURIComponent(cid), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: val }) })
-        .then(function () { toast('已保存'); reloadCurrent(); })
-        .catch(function (e) { toast(e.message, 'err'); reloadCurrent(); });
+        .then(function () { toast('已保存'); refreshAfterCommChange(); })
+        .catch(function (e) { toast(e.message, 'err'); refreshAfterCommChange(); });
     }
     ta.addEventListener('blur', function () { finish(false); });
     ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ta.blur(); } else if (e.key === 'Escape') { finish(true); } });
@@ -713,10 +745,10 @@
     var done = false;
     function finish(cancel) {
       if (done) return; done = true;
-      if (cancel || inp.value === cur) { reloadCurrent(); return; }
+      if (cancel || inp.value === cur) { refreshAfterCommChange(); return; }
       api('/api/communications/' + encodeURIComponent(cid), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ communication_date: inp.value }) })
-        .then(function () { toast('已保存日期'); reloadCurrent(); })
-        .catch(function (e) { toast(e.message, 'err'); reloadCurrent(); });
+        .then(function () { toast('已保存日期'); refreshAfterCommChange(); })
+        .catch(function (e) { toast(e.message, 'err'); refreshAfterCommChange(); });
     }
     inp.addEventListener('blur', function () { finish(false); });
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } else if (e.key === 'Escape') { finish(true); } });
@@ -724,8 +756,8 @@
   function saveGrade(id, sel) {
     var g = sel.value;
     api('/api/customers/' + encodeURIComponent(id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ grade: g }) })
-      .then(function () { toast('分级已更新为 ' + g + ' 级'); state.meta = null; refreshAfterGrade(); })
-      .catch(function (e) { toast(e.message, 'err'); refreshAfterGrade(); });
+      .then(function () { toast('分级已更新为 ' + g + ' 级'); state.meta = null; refreshAfterGrade(id); })
+      .catch(function (e) { toast(e.message, 'err'); refreshAfterGrade(id); });
   }
   function editGrade(id, el, cur) {
     var sel = document.createElement('select'); sel.className = 'grade-select';
@@ -735,16 +767,17 @@
     function finish() {
       if (done) return; done = true;
       var gg = sel.value;
-      if (gg === cur) { refreshAfterGrade(); return; }
+      if (gg === cur) { refreshAfterGrade(id); return; }
       api('/api/customers/' + encodeURIComponent(id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ grade: gg }) })
-        .then(function () { toast('分级已更新为 ' + gg + ' 级'); state.meta = null; refreshAfterGrade(); })
-        .catch(function (e) { toast(e.message, 'err'); refreshAfterGrade(); });
+        .then(function () { toast('分级已更新为 ' + gg + ' 级'); state.meta = null; refreshAfterGrade(id); })
+        .catch(function (e) { toast(e.message, 'err'); refreshAfterGrade(id); });
     }
     sel.addEventListener('change', finish);
     sel.addEventListener('blur', function () { setTimeout(finish, 0); });
-    sel.addEventListener('keydown', function (e) { if (e.key === 'Escape') { done = true; refreshAfterGrade(); } });
+    sel.addEventListener('keydown', function (e) { if (e.key === 'Escape') { done = true; refreshAfterGrade(id); } });
   }
-  function refreshAfterGrade() {
+  function refreshAfterGrade(id) {
+    if (id) return refreshCustomerInPlace(id);
     if ($('#recTable')) renderRecommend();
     else if ($('#custTable')) loadCustomers();
     else reloadCurrent();
@@ -771,8 +804,61 @@
   }
   async function reloadCurrent(silent) {
     // 列表、展开面板、左侧统计一起刷新
+    cancelSoonRefresh();
     await refreshAll({ force: true });
     await syncVersion(true);
+    _dirty = false;
+  }
+
+  /* ---------- 就地刷新：不收起详情、不跳动滚动位置 ---------- */
+  function cancelSoonRefresh() {
+    if (_soonTimer) { clearTimeout(_soonTimer); _soonTimer = null; }
+  }
+  function currentListPrefix() {
+    return ($('#recTable') && !$('#view-recommend').classList.contains('hidden')) ? 'recommend' : 'customers';
+  }
+  async function refreshCustomerInPlace(cid) {
+    cancelSoonRefresh();
+    var d;
+    try { d = await api('/api/customers/' + encodeURIComponent(cid)); }
+    catch (e) { return reloadCurrent(); }
+    state.currentCustomer = d.customer; window.__curComms = d.communications;
+    if (!$('#view-detail').classList.contains('hidden') && state.currentId === cid) {
+      return openCustomer(cid);   // 详情页：重渲染但保留滚动位置
+    }
+    var prefix = currentListPrefix();
+    var crow = $('#crow-' + prefix + '-' + cid);
+    if (crow) {
+      var tmp = buildCustomerRows([d.customer], prefix);
+      var tr = _rowsFromHtml(tmp.rows)[0];
+      if (tr) paintRowCells(crow, tr);
+    }
+    var panel = $('#cpanel-' + prefix + '-' + cid);
+    var prow = $('#cdetail-' + prefix + '-' + cid);
+    if (panel && prow && !prow.classList.contains('hidden')) {
+      panel.innerHTML = customerPanelHTML(d.customer, d.communications);
+    }
+    cancelSoonRefresh();
+    loadSideStats();
+    syncVersion(true);
+    _dirty = false;
+  }
+  async function refreshAfterCommChange() {
+    var c = state.currentCustomer || {};
+    if (!c.customer_id) return reloadCurrent();
+    return refreshCustomerInPlace(c.customer_id);
+  }
+  async function refreshExpandedPanel(prefix, quiet) {
+    var id = state.expandedId;
+    if (!id || state.expandedPrefix !== prefix) return;
+    var panel = $('#cpanel-' + prefix + '-' + id), prow = $('#cdetail-' + prefix + '-' + id);
+    if (!panel || !prow || prow.classList.contains('hidden')) return;
+    if (!quiet && isBusyEditing()) return;
+    try {
+      var d = await api('/api/customers/' + encodeURIComponent(id));
+      state.currentCustomer = d.customer; window.__curComms = d.communications;
+      panel.innerHTML = customerPanelHTML(d.customer, d.communications);
+    } catch (e) {}
   }
 
   function openAddComm(id) {
@@ -805,7 +891,7 @@
     try {
       var d = await api('/api/customers/' + encodeURIComponent(id) + '/communications', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
       if (f.files && f.files.files && f.files.files.length) { await uploadCommFiles(d.communication_id, f.files.files); }
-      closeModal(); toast('已保存沟通记录'); reloadCurrent();
+      closeModal(); toast('已保存沟通记录'); refreshCustomerInPlace(id);
     }
     catch (ex) { toast(ex.message, 'err'); }
   }
@@ -828,12 +914,12 @@
   async function updateComm(e, cid) {
     e.preventDefault(); var f = e.target;
     var data = { communication_date: f.communication_date.value, content: f.content.value, round_number: f.round_number.value, contact_result: f.contact_result.value, next_follow_up_date: f.next_follow_up_date.value };
-    try { await api('/api/communications/' + encodeURIComponent(cid), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }); closeModal(); toast('已保存'); reloadCurrent(); }
+    try { await api('/api/communications/' + encodeURIComponent(cid), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }); closeModal(); toast('已保存'); refreshAfterCommChange(); }
     catch (ex) { toast(ex.message, 'err'); }
   }
   async function deleteComm(cid) {
     if (!confirm('确定删除这条沟通记录？')) return;
-    try { await api('/api/communications/' + encodeURIComponent(cid), { method: 'DELETE' }); toast('已删除'); reloadCurrent(); }
+    try { await api('/api/communications/' + encodeURIComponent(cid), { method: 'DELETE' }); toast('已删除'); refreshAfterCommChange(); }
     catch (e) { toast(e.message, 'err'); }
   }
 
@@ -1186,14 +1272,14 @@
     var inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true;
     inp.onchange = async function () {
       if (!inp.files || !inp.files.length) return;
-      try { await uploadCommFiles(commId, inp.files); openCustomer(state.currentCustomer.customer_id); }
+      try { await uploadCommFiles(commId, inp.files); refreshAfterCommChange(); }
       catch (e) { toast(e.message, 'err'); }
     };
     inp.click();
   }
   async function deleteAttach(aid) {
     if (!confirm('删除该附件？')) return;
-    try { await api('/api/attachments/' + aid, { method: 'DELETE' }); toast('附件已删除'); reloadCurrent(); }
+    try { await api('/api/attachments/' + aid, { method: 'DELETE' }); toast('附件已删除'); refreshAfterCommChange(); }
     catch (e) { toast(e.message, 'err'); }
   }
   function exportCustomerComms(cid) { window.location = '/api/customers/' + encodeURIComponent(cid) + '/communications/export'; toast('正在导出沟通记录…'); }
