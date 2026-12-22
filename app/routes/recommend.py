@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.deps import get_current_user
-from app.services.recommend_service import compute, load_rules, save_rules
+from app.services.recommend_service import clear_snapshots, compute, load_rules, save_rules
 
 router = APIRouter(prefix="/api", tags=["recommend"])
 
@@ -22,4 +22,6 @@ def get_rules(user=Depends(get_current_user)):
 def put_rules(data: dict, user=Depends(get_current_user)):
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="仅管理员可修改推荐规则")
-    return {"ok": True, "rules": save_rules(data)}
+    rules = save_rules(data)
+    clear_snapshots()          # 规则已重新保存 -> 今日名单按新规则重新生成
+    return {"ok": True, "rules": rules}

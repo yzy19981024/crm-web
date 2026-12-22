@@ -23,6 +23,7 @@
     customers: ['客户管理', '客户信息展示 · 筛选 · 搜索 · 增删改查'],
     recommend: ['每日推荐', '今日应联系客户 · 智能推荐 · 规则可配置'],
     reports: ['统计报表', '多维度客户与沟通数据分析'],
+    today: ['今日联系客户', '今日已联系的客户清单 · 标准表格下载'],
     import: ['导入 / 导出', '新客户导入 · 模板下载 · 数据库导出 · 批次管理'],
     admin: ['管理员中心', '用户管理 · 导入批次 · 系统设置 · 操作日志'],
     detail: ['客户详情', '客户信息 · 沟通记录时间线 · 新增沟通']
@@ -44,6 +45,59 @@
     return '<select class="gpill-select" title="点击选择分级" style="color:' + st[0] + ';background:' + st[1] + ';border-color:' + st[0] + '22" onchange="App.saveGrade(\'' + r.customer_id + '\', this)">' + opts + '</select>';
   }
   function dt(s) { return s ? String(s).replace('T', ' ') : '—'; }
+
+  /* ---------- 无感刷新：只更新发生变化的数据 ---------- */
+  function _toDiv(html) { var d = document.createElement('div'); d.innerHTML = html; return d; }
+  function patchChildren(container, html) {
+    if (!container) return;
+    var tmp = _toDiv(html), desired = Array.prototype.slice.call(tmp.children);
+    var current = Array.prototype.slice.call(container.children);
+    var byId = {}; current.forEach(function (n) { if (n.id) byId[n.id] = n; });
+    var used = [];
+    var out = desired.map(function (sn) {
+      var old = (sn.id && byId[sn.id]) ? byId[sn.id] : null;
+      if (!old) { for (var j = 0; j < current.length; j++) { if (used.indexOf(current[j]) < 0) { old = current[j]; break; } } }
+      if (old && old.tagName === sn.tagName) {
+        used.push(old);
+        if (old.outerHTML !== sn.outerHTML) { container.replaceChild(sn, old); return sn; }
+        return old;
+      }
+      return sn;
+    });
+    current.forEach(function (n) { if (used.indexOf(n) < 0 && n.parentNode === container) container.removeChild(n); });
+    out.forEach(function (n, i) { if (container.children[i] !== n) container.insertBefore(n, container.children[i] || null); });
+  }
+  function setView(el, html, silent) {
+    if (!el) return;
+    if (!silent || !el.children.length) { el.innerHTML = html; return; }
+    patchChildren(el, html);
+  }
+  function _rowsFromHtml(html) {
+    var tb = document.createElement('tbody');
+    var t = document.createElement('table');
+    t.appendChild(tb); tb.innerHTML = html || '';
+    return Array.prototype.slice.call(tb.children);
+  }
+  function patchRows(ob, html) {
+    if (!ob) return;
+    var desired = _rowsFromHtml(html);
+    for (var i = 0; i < desired.length; i++) {
+      var sn = desired[i], cur = ob.children[i];
+      if (cur && cur.outerHTML === sn.outerHTML) continue;
+      if (cur) ob.replaceChild(sn, cur); else ob.appendChild(sn);
+    }
+    while (ob.children.length > desired.length) ob.removeChild(ob.lastElementChild);
+  }
+  function patchTable(container, html) {
+    if (!container) return;
+    var oldTable = container.querySelector('table');
+    var newTable = oldTable ? _toDiv(html).querySelector('table') : null;
+    if (!oldTable || !newTable) { container.innerHTML = html; return; }
+    var oh = oldTable.querySelector('thead'), nh = newTable.querySelector('thead');
+    if (oh && nh && oh.outerHTML !== nh.outerHTML) oh.replaceWith(nh);
+    var ob = oldTable.querySelector('tbody'), nb = newTable.querySelector('tbody');
+    if (ob && nb) patchRows(ob, nb.innerHTML); else container.innerHTML = html;
+  }
 
   function toast(msg, type) {
     var box = $('#toastbox');
@@ -103,6 +157,7 @@
     else if (view === 'customers') renderCustomers();
     else if (view === 'recommend') renderRecommend();
     else if (view === 'reports') renderReports();
+    else if (view === 'today') renderToday();
     else if (view === 'import') renderImport();
     else if (view === 'admin') renderAdmin();
   }
@@ -174,10 +229,11 @@
     var y = window.scrollY, focusSel = null;
     try {
       await loadSideStats();
-      if (v === 'customers') { if ($('#custTable')) await loadCustomers(); }
-      else if (v === 'recommend') { if ($('#view-recommend') && !$('#view-recommend').classList.contains('hidden')) await renderRecommend(); }
-      else if (v === 'dashboard') { if (!$('#view-dashboard').classList.contains('hidden')) await renderDashboard(); }
-      else if (v === 'reports') { if (!$('#view-reports').classList.contains('hidden')) await renderReports(); }
+      if (v === 'customers') { if ($('#custTable')) await loadCustomers(true); }
+      else if (v === 'recommend') { if ($('#view-recommend') && !$('#view-recommend').classList.contains('hidden')) await renderRecommend(true); }
+      else if (v === 'dashboard') { if (!$('#view-dashboard').classList.contains('hidden')) await renderDashboard(true); }
+      else if (v === 'reports') { if (!$('#view-reports').classList.contains('hidden')) await renderReports(true); }
+      else if (v === 'today') { if (!$('#view-today').classList.contains('hidden')) await renderToday(true); }
     } catch (e) {}
     finally { _refreshing = false; _dirty = false; }
     window.scrollTo(0, y);
@@ -223,10 +279,10 @@
   }
 
   /* ---------------- 工作台 ---------------- */
-  async function renderDashboard() {
+  async function renderDashboard(silent) {
     loadSideStats();
     var el = $('#view-dashboard');
-    el.innerHTML = '<div class="empty">加载中…</div>';
+    if (!silent) el.innerHTML = '<div class="empty">加载中…</div>';
     var d;
     try { d = await api('/api/dashboard'); } catch (e) { el.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
     var avg = d.total_customers ? (d.total_communications / Math.max(1, d.total_customers - d.no_comm_customers)) : 0;
@@ -251,7 +307,7 @@
         backupBanner = '<div class="backup-banner ' + (stale ? 'warn' : 'ok') + '">💾 数据备份：' + txt + ' · 建议每日下载到本地保存 · <button class="link" onclick="App.nav(\'admin\');App.adminTab(\'backups\')">前往数据备份 →</button></div>';
       } catch (e) {}
     }
-    el.innerHTML = backupBanner +
+    setView(el, backupBanner +
       '<div class="kpis">' +
         kpi('#eaf0fe', '#2463eb', 'users', d.total_customers, '客户总数', '我的客户', '#12b76a') +
         kpi('#f1eefe', '#7a5af8', 'phone', d.total_communications, '沟通记录总数', '覆盖 ' + (d.total_customers - d.no_comm_customers) + ' 位客户', '#12b76a') +
@@ -266,7 +322,7 @@
         '</div></div>' +
       '</div>' +
       '<div class="card" style="margin-top:14px"><div class="card-h"><b>今日推荐 TOP 5</b><span class="sub">规则：距最后沟通 ≥ ' + (d.rules.last_contact_days) + ' 天 · ' + (d.rules.include_grades || []).join('/') + ' 级 · 每日上限 ' + d.rules.daily_limit + '</span><button class="link" onclick="App.nav(\'recommend\')">查看全部 →</button></div>' +
-        '<div class="card-b" style="padding:0"><div class="table-wrap"><table class="table"><thead><tr><th>客户名称</th><th>省市</th><th>分级</th><th>最近沟通</th><th>距今天数</th></tr></thead><tbody>' + recRows + '</tbody></table></div></div></div>';
+        '<div class="card-b" style="padding:0"><div class="table-wrap"><table class="table"><thead><tr><th>客户名称</th><th>省市</th><th>分级</th><th>最近沟通</th><th>距今天数</th></tr></thead><tbody>' + recRows + '</tbody></table></div></div></div>', silent);
     $('#recBadge').textContent = d.recommend_count;
   }
   function kpi(bg, color, icon, val, label, delta, dcolor) {
@@ -327,9 +383,9 @@
   function resetCols() { state.cols = defaultCols(); saveCols(); renderCustomers(); }
 
   /* ---------------- 客户列表 ---------------- */
-  async function renderCustomers() {
+  async function renderCustomers(silent) {
     var el = $('#view-customers');
-    el.innerHTML = '<div class="empty">加载中…</div>';
+    if (!silent) el.innerHTML = '<div class="empty">加载中…</div>';
     if (!state.cols) state.cols = loadCols();
     if (!state.meta) { try { state.meta = await api('/api/customers/meta'); } catch (e) { state.meta = { provinces: [], cities: [], sources: [], grades: {} }; } }
     var m = state.meta, f = state.filters;
@@ -339,7 +395,7 @@
     var dsOpts = '<option value="">全部数据源</option>' + (m.data_sources || []).map(function (p) { return '<option ' + (f.data_source === p ? 'selected' : '') + '>' + esc(p) + '</option>'; }).join('');
     var gradeChips = ['A', 'B', 'C', 'D'].map(function (g) { return '<span class="chip ' + (f.grades.indexOf(g) >= 0 ? 'on' : '') + '" data-grade="' + g + '" onclick="App.toggleGrade(\'' + g + '\',this)">' + g + ' 级</span>'; }).join('');
 
-    el.innerHTML =
+    setView(el,
       '<div class="toolbar">' +
         '<div class="searchbox"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>' +
         '<input id="custSearch" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="全库关键词模糊搜索：联系人 / 客户单位 / 数据源 / 地址 / 电话 / 沟通内容" value="' + esc(f.keyword) + '"></div>' +
@@ -363,8 +419,8 @@
         '<button class="btn ghost" onclick="App.resetFilters()">重置</button>' +
       '</div>' +
       '<div class="result-meta" id="custMeta"></div>' +
-      '<div class="card"><div class="card-b" style="padding:0" id="custTable"><div class="empty">加载中…</div></div><div class="pager" id="custPager"></div></div>';
-    if (f.keyword) $('#custSearch').value = f.keyword;
+      '<div class="card"><div class="card-b" style="padding:0" id="custTable"><div class="empty">加载中…</div></div><div class="pager" id="custPager"></div></div>', silent);
+    if (f.keyword && !silent) $('#custSearch').value = f.keyword;
     $('#custSearch').addEventListener('keydown', function (e) { if (e.key === 'Enter') { state.filters.keyword = this.value.trim(); state.page = 1; loadCustomers(); } });
     loadCustomers();
   }
@@ -386,16 +442,21 @@
     return { ths: ths, rows: rows, colCount: colCount };
   }
 
-  async function loadCustomers() {
+  async function loadCustomers(silent) {
     var tbl = $('#custTable'); if (!tbl) return;
-    tbl.innerHTML = '<div class="empty">加载中…</div>';
+    if (!silent) tbl.innerHTML = '<div class="empty">加载中…</div>';
     var d;
     try { d = await api('/api/customers?' + buildFilterQuery()); } catch (e) { tbl.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
     state.total = d.total;
     $('#custMeta').innerHTML = '<b style="color:#28374a">共 ' + d.total + ' 位客户</b><span>· 第 ' + d.page + ' 页 · 每页 ' + d.size + ' 条 · 按' + ({ grade: '客户分级', days: '最近沟通', comm: '沟通次数', name: '名称' }[state.filters.sort] || '分级') + '排序</span>';
-    if (!d.items.length) { tbl.innerHTML = '<div class="empty">没有符合条件的客户</div>'; $('#custPager').innerHTML = ''; return; }
+    if (!d.items.length) {
+      var emptyHtml = '<div class="empty">没有符合条件的客户</div>';
+      if (silent && tbl.querySelector('table')) tbl.innerHTML = emptyHtml; else tbl.innerHTML = emptyHtml;
+      $('#custPager').innerHTML = ''; return;
+    }
     var t = buildCustomerRows(d.items, 'customers');
-    tbl.innerHTML = '<div class="table-wrap"><table class="table"><thead><tr>' + t.ths + '</tr></thead><tbody>' + t.rows + '</tbody></table></div>';
+    var fullHtml = '<div class="table-wrap"><table class="table"><thead><tr>' + t.ths + '</tr></thead><tbody>' + t.rows + '</tbody></table></div>';
+    if (silent && tbl.querySelector('table')) patchTable(tbl, fullHtml); else tbl.innerHTML = fullHtml;
     renderPager(d.total, d.page, d.size);
     if (state.expandedId && state.expandedPrefix === 'customers') { var eid = state.expandedId; state.expandedId = null; toggleCustomer(eid, 'customers'); }
     else if (state.expandedId && state.expandedPrefix === 'recommend') { var rid = state.expandedId; state.expandedId = null; toggleCustomer(rid, 'recommend'); }
@@ -777,8 +838,10 @@
   }
 
   /* ---------------- 每日推荐 ---------------- */
-  async function renderRecommend() {
-    var el = $('#view-recommend'); el.innerHTML = '<div class="empty">加载中…</div>';
+  async function renderRecommend(silent) {
+    var el = $('#view-recommend');
+    if (!state.cols) state.cols = loadCols();
+    if (!silent) el.innerHTML = '<div class="empty">加载中…</div>';
     var d, rr;
     try { d = await api('/api/recommend'); rr = await api('/api/settings/recommend'); } catch (e) { el.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
     state.recRules = rr.rules; state.recItems = d.items; state.recTotal = (d.total != null ? d.total : d.count);
@@ -786,21 +849,21 @@
     var isAdmin = USER.role === 'admin';
     var rules = rr.rules;
     var chip = function (gg) { return '<span class="chip ' + ((rules.include_grades || []).indexOf(gg) >= 0 ? 'on' : '') + '" data-g="' + gg + '" onclick="App.pickRuleGrade' + (isAdmin ? '(this)' : '(this,true)') + '">' + gg + '</span>'; };
-    el.innerHTML =
+    var kpisHtml =
       '<div class="kpis" style="margin-bottom:14px">' +
         kpi('#eaf0fe', '#2463eb', 'calendar', (d.total != null ? d.total : d.count), '候选总数 (N)', '符合推荐规则', '#2463eb') +
         kpi('#f1eefe', '#7a5af8', 'check', d.count, '今日推荐 (M)', '每日上限 ' + rules.daily_limit, '#7a5af8') +
         kpi('#fdecec', '#e5484d', 'users', g.A || 0, 'A 级待跟进', '优先联系', '#e5484d') +
         kpi('#fff4e5', '#f79009', 'users', g.B || 0, 'B 级待跟进', '本页展示', '#f79009') +
-      '</div>' +
-      '<div class="grid-cols">' +
+      '</div>';
+    var fullHtml = kpisHtml + '<div class="grid-cols">' +
         '<div class="card"><div class="card-h"><b>今日推荐沟通清单</b><span class="sub">排序：' + (rules.order === 'days_then_grade' ? '间隔优先' : '分级优先 → 间隔大') + ' · 显示/操作与「客户管理」一致</span>' +
           '<div style="display:flex;gap:8px;align-items:center"><button class="btn ghost sm" onclick="App.toggleColPanel(\'recColPanel\')">⚙ 显示选项</button>' +
           '<button class="btn sm" onclick="window.location=\'/api/export-recommend\'">导出名单</button></div></div>' +
           '<div class="col-panel hidden" id="recColPanel">' + colPanelHTML() + '</div>' +
           '<div class="result-meta" id="recMeta" style="padding:8px 16px 0"></div>' +
           '<div class="card-b" style="padding:0" id="recTable"><div class="empty">加载中…</div></div></div>' +
-        '<div class="card"><div class="card-h"><b>推荐规则设置</b><span class="sub">' + (isAdmin ? '保存后即时生效' : '仅管理员可修改') + '</span></div><div class="card-b">' +
+        '<div style="display:flex;flex-direction:column;gap:14px"><div class="card"><div class="card-h"><b>推荐规则设置</b><span class="sub">' + (isAdmin ? '保存后即时生效' : '仅管理员可修改') + '</span></div><div class="card-b">' +
           '<div class="setrow"><div class="lab"><b>距最后沟通 ≥ 天数</b><span>超过该天数进入推荐</span></div><input class="num" id="rDays" type="number" value="' + rules.last_contact_days + '" ' + (isAdmin ? '' : 'disabled') + '></div>' +
           '<div class="setrow"><div class="lab"><b>包含客户分级</b><span>多选</span></div><div class="chips">' + chip('A') + chip('B') + chip('C') + chip('D') + '</div></div>' +
           '<div class="setrow"><div class="lab"><b>每日推荐上限</b><span>控制每日工作量</span></div><input class="num" id="rLimit" type="number" value="' + rules.daily_limit + '" ' + (isAdmin ? '' : 'disabled') + '></div>' +
@@ -808,9 +871,20 @@
           '<div class="setrow"><div class="lab"><b>包含从未联系客户</b><span>无沟通记录者置顶</span></div><div class="toggle ' + (rules.include_never_contact ? 'on' : '') + '" id="rNever" onclick="' + (isAdmin ? 'App.toggleRule(this)' : '') + '"></div></div>' +
           '<div class="setrow" style="border:0"><div class="lab"><b>排序策略</b><span>决定推荐顺序</span></div><select id="rOrder" ' + (isAdmin ? '' : 'disabled') + ' style="border:1px solid var(--line);border-radius:8px;padding:6px 8px"><option value="grade_then_days" ' + (rules.order === 'grade_then_days' ? 'selected' : '') + '>分级优先 → 间隔大</option><option value="days_then_grade" ' + (rules.order === 'days_then_grade' ? 'selected' : '') + '>间隔大优先</option></select></div>' +
           (isAdmin ? '<button class="btn" style="width:100%;justify-content:center;margin-top:14px" onclick="App.saveRules()">保存推荐规则</button>' : '<div class="mini muted" style="margin-top:12px;text-align:center">如需调整规则请联系管理员</div>') +
-          '<div class="mini muted" style="margin-top:10px;text-align:center">候选 <b style="color:#2463eb">' + (d.total != null ? d.total : d.count) + '</b> · 今日推荐 <b style="color:#2463eb">' + d.count + '</b> 位</div>' +
+          '<div class="mini muted" style="margin-top:10px;text-align:center" id="recCounters">候选 <b style="color:#2463eb">' + (d.total != null ? d.total : d.count) + '</b> · 今日推荐 <b style="color:#2463eb">' + d.count + '</b> 位</div>' +
         '</div></div>' +
-      '</div>';
+        '<div class="card today-entry" role="button" tabindex="0" onclick="App.nav(\'today\')"><div class="card-b" style="display:flex;align-items:center;gap:12px;cursor:pointer;padding:14px 16px">' +
+          '<div class="ico" style="width:38px;height:38px;border-radius:10px;background:#eafaf3;color:#12b76a;display:flex;align-items:center;justify-content:center;flex:0 0 auto">' + iconSvg('check') + '</div>' +
+          '<div style="flex:1;min-width:0"><div style="font-weight:700;color:#28374a">今日联系客户</div><div class="mini muted">查看今日已联系客户 · 下载标准表（与报表导出同一份）</div></div>' +
+          '<span style="color:#8a94a6;font-size:18px">→</span>' +
+        '</div></div>' +
+      '</div></div>';
+    if (silent && el.children.length >= 2) {
+      var kbox = el.querySelector('.kpis');
+      var ksrc = _toDiv(kpisHtml).firstElementChild;
+      if (kbox && ksrc) patchChildren(kbox, ksrc.innerHTML);
+    }
+    else el.innerHTML = fullHtml;
     window.__recGrades = (rules.include_grades || []).slice();
     renderRecommendTable();
   }
@@ -820,7 +894,8 @@
     var items = state.recItems || [];
     if (!items.length) { tbl.innerHTML = '<div class="empty">当前规则下暂无推荐</div>'; var m0 = $('#recMeta'); if (m0) m0.innerHTML = ''; return; }
     var t = buildCustomerRows(items, 'recommend');
-    tbl.innerHTML = '<div class="table-wrap"><table class="table"><thead><tr>' + t.ths + '</tr></thead><tbody>' + t.rows + '</tbody></table></div>';
+    var recHtml = '<div class="table-wrap"><table class="table"><thead><tr>' + t.ths + '</tr></thead><tbody>' + t.rows + '</tbody></table></div>';
+    if (tbl.querySelector('table')) patchTable(tbl, recHtml); else tbl.innerHTML = recHtml;
     var m = $('#recMeta');
     if (m) m.innerHTML = '<b style="color:#28374a">今日推荐 ' + items.length + ' 位</b><span>· 候选 ' + (state.recTotal || items.length) + ' 位 · 可展开查看/编辑沟通记录</span>';
   }
@@ -1131,8 +1206,44 @@
     window.location = '/api/export-standard?' + qs(q);
     toast('正在导出' + (kind === 'today' ? '今日' : '本月') + '联系客户标准表…');
   }
-  async function renderReports() {
-    var el = $('#view-reports'); el.innerHTML = '<div class="empty">加载中…</div>';
+  /* ---------------- 今日联系客户（每日推荐页入口） ---------------- */
+  async function renderToday(silent) {
+    var el = $('#view-today'); if (!el) return;
+    if (!silent) el.innerHTML = '<div class="empty">加载中…</div>';
+    var d;
+    try { d = await api('/api/reports/contacted-today'); } catch (e) { el.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
+    var kpisHtml = '<div class="kpis" style="margin-bottom:14px">' +
+        kpi('#eaf0fe', '#2463eb', 'users', d.count, '今日联系客户', '当天有沟通记录的客户', '#2463eb') +
+        kpi('#fff4e5', '#f79009', 'calendar', d.date, '统计日期', '本地时区', '#f79009') +
+      '</div>';
+    var rowsHtml = (d.items || []).map(function (r) {
+      var comms = (r.today_comms || []).map(function (m) {
+        return '<div class="mini" style="line-height:1.5"><b>第 ' + m.round_number + ' 轮</b> <span class="muted">' + esc(m.communication_date || '') + '</span> · ' + esc(short(m.content || '—', 56)) + '</div>';
+      }).join('') || '<span class="mini muted">—</span>';
+      return '<tr id="trow-' + esc(r.customer_id) + '"><td><button class="link" onclick="App.openCustomer(\'' + esc(r.customer_id) + '\')">' + esc(short(r.customer_name, 20)) + '</button><div class="mini muted">' + esc(r.customer_id) + '</div></td>' +
+        '<td><span class="cell-strong">' + esc(short(r.customer_unit || '—', 26)) + '</span></td>' +
+        '<td><span class="cell-strong">' + esc(r.phone_raw || '—') + '</span></td>' +
+        '<td class="mini">' + esc((r.province || '—') + ' · ' + (r.city || '未填')) + '</td>' +
+        '<td>' + gp(r.grade) + '</td>' +
+        '<td>' + comms + '</td>' +
+        '<td><b>' + (r.today_count || 0) + '</b> 条</td></tr>';
+    }).join('') || '<tr><td colspan="7" class="empty">今日暂无联系记录</td></tr>';
+    var fullHtml = kpisHtml +
+      '<div class="card"><div class="card-h"><b>今日联系客户清单</b><span class="sub">与「统计报表 → 今日联系客户 → 下载」为同一份标准表</span>' +
+        '<div style="display:flex;gap:8px;align-items:center"><button class="btn sm" onclick="App.exportContacted(\'today\')">下载标准表</button>' +
+        '<button class="btn ghost sm" onclick="App.nav(\'reports\')">统计报表</button></div></div>' +
+        '<div class="card-b" style="padding:0"><div class="table-wrap"><table class="table"><thead><tr><th>客户名称</th><th>客户单位</th><th>联系电话</th><th>省 / 市</th><th>分级</th><th>今日沟通内容</th><th>今日条数</th></tr></thead><tbody id="todayRows">' + rowsHtml + '</tbody></table></div></div></div>';
+    if (silent && el.children.length >= 2 && $('#todayRows')) {
+      var tk = $('#view-today .kpis');
+      var tsrc = _toDiv(kpisHtml).firstElementChild;
+      if (tk && tsrc) patchChildren(tk, tsrc.innerHTML); else el.innerHTML = fullHtml;
+      patchRows($('#todayRows'), rowsHtml);
+    } else el.innerHTML = fullHtml;
+  }
+
+  async function renderReports(silent) {
+    var el = $('#view-reports');
+    if (!silent) el.innerHTML = '<div class="empty">加载中…</div>';
     var d;
     try { d = await api('/api/reports'); } catch (e) { el.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
     function hbars(list) {
@@ -1150,7 +1261,7 @@
     var pa = tot ? Math.round((g.A || 0) / tot * 100) : 0, pb = tot ? Math.round((g.B || 0) / tot * 100) : 0, pc = tot ? Math.round((g.C || 0) / tot * 100) : 0;
     var donut = 'background:conic-gradient(#e5484d 0 ' + pa + '%,#f79009 ' + pa + '% ' + (pa + pb) + '%,#2463eb ' + (pa + pb) + '% ' + (pa + pb + pc) + '%,#c7cfdb ' + (pa + pb + pc) + '% 100%)';
     var top = (d.top_customers || []).map(function (r) { return '<tr><td><button class="link" onclick="App.openCustomer(\'' + r.customer_id + '\')">' + esc(short(r.customer_name, 20)) + '</button></td><td>' + gp(r.grade) + '</td><td>' + r.v + ' 次</td></tr>'; }).join('') || '<tr><td colspan="3" class="empty">暂无</td></tr>';
-    el.innerHTML =
+    setView(el,
       '<div class="kpis" style="margin-bottom:14px">' +
         '<div class="kpi"><div class="ico" style="background:#eaf0fe;color:#2463eb">' + iconSvg('calendar') + '</div>' +
           '<div style="flex:1;min-width:0"><div class="v">' + (d.today_contacted || 0) + '</div>' +
@@ -1174,7 +1285,7 @@
       '<div class="grid2" style="margin-top:14px"><div class="card"><div class="card-h"><b>省份分布</b></div><div class="card-b">' + hbars(d.province) + '</div></div><div class="card"><div class="card-h"><b>沟通次数分布</b></div><div class="card-b">' + hbars(d.comm_dist) + '</div></div></div>' +
       '<div class="grid2" style="margin-top:14px"><div class="card"><div class="card-h"><b>通话结果分布</b></div><div class="card-b">' + hbars(d.contact_result) + '</div></div><div class="card"><div class="card-h"><b>距最后沟通天数分布</b></div><div class="card-b">' + hbars(d.gap_dist) + '</div></div></div>' +
       '<div class="grid2" style="margin-top:14px"><div class="card"><div class="card-h"><b>客户来源分布</b></div><div class="card-b">' + hbars(d.source) + '</div></div><div class="card"><div class="card-h"><b>沟通最活跃客户 TOP</b></div><div class="card-b" style="padding:0"><div class="table-wrap"><table class="table"><thead><tr><th>客户</th><th>分级</th><th>沟通次数</th></tr></thead><tbody>' + top + '</tbody></table></div></div></div></div>' +
-      ((d.owners && d.owners.length) ? '<div class="card" style="margin-top:14px"><div class="card-h"><b>负责人客户分布</b></div><div class="card-b">' + hbars(d.owners) + '</div></div>' : '');
+      ((d.owners && d.owners.length) ? '<div class="card" style="margin-top:14px"><div class="card-h"><b>负责人客户分布</b></div><div class="card-b">' + hbars(d.owners) + '</div></div>' : ''), silent);
   }
 
   /* ---------------- 其他 ---------------- */

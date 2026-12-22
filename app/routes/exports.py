@@ -22,6 +22,24 @@ def _xlsx_resp(wb, filename):
                     headers={"Content-Disposition": "attachment; filename*=UTF-8''" + quote(filename)})
 
 
+def _daily_export_name(label: str) -> str:
+    """标准表文件名：yyyy-mm-dd客户沟通记录（n）.xlsx。
+
+    文件名不允许出现 "/"（macOS/Windows 会当作路径分隔符），故日期用 "-" 连接；
+    n 为当天该类导出的流水号（所有用户共享，避免同名覆盖）。
+    """
+    key = f"{label}|客户沟通记录"
+    with db() as conn:
+        row = conn.execute("SELECT seq FROM export_counters WHERE key=?", (key,)).fetchone()
+        seq = (row["seq"] if row else 0) + 1
+        conn.execute(
+            "INSERT INTO export_counters(key,seq) VALUES(?,?) "
+            "ON CONFLICT(key) DO UPDATE SET seq=excluded.seq",
+            (key, seq),
+        )
+    return f"{label}客户沟通记录（{seq}）.xlsx"
+
+
 @router.get("/customers/{cid}/communications/export")
 def export_customer_comms(cid: str, user=Depends(get_current_user)):
     with db() as conn:
@@ -134,4 +152,8 @@ def export_standard(scope: str = "all", keyword: str = "", province: str = "", c
                    c["address"], c["grade"], c.get("tag_names") or "",
                    len(items), latest or "", summary])
     _autosize(ws)
+    if contacted_on:
+        return _xlsx_resp(wb, _daily_export_name(contacted_on.strip().replace("/", "-")))
+    if contacted_month:
+        return _xlsx_resp(wb, _daily_export_name(contacted_month.strip().replace("/", "-")))
     return _xlsx_resp(wb, "标准导出_客户沟通合并.xlsx")

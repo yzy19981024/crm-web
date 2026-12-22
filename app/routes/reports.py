@@ -1,7 +1,9 @@
 """统计报表：多维度聚合（按数据权限范围）。"""
+from datetime import date
+
 from fastapi import APIRouter, Depends
 
-from app.database import db
+from app.database import db, rows
 from app.deps import get_current_user
 
 router = APIRouter(prefix="/api", tags=["reports"])
@@ -79,3 +81,39 @@ def reports(user=Depends(get_current_user)):
         "today": __import__("datetime").date.today().isoformat(),
         "month": __import__("datetime").date.today().strftime("%Y-%m"),
     }
+
+
+@router.get("/reports/contacted-today")
+def contacted_today(user=Depends(get_current_user)):
+    """今日联系过的客户清单（每日推荐页「今日联系客户」标签页用）。
+
+    返回每位客户 + 其当天全部沟通记录；下载走 /api/export-standard?contacted_on=今日，
+    与统计报表「今日联系客户」下载完全一致。
+    """
+    d = date.today().isoformat()
+    sw, sa = _scope(user)
+    with db() as conn:
+        items = rows(conn.execute(
+            f"""SELECT c.customer_id, c.customer_name, c.customer_unit, c.phone_raw, c.province, c.city,
+                       c.grade, c.communication_count, c.last_communication_date,
+                       (SELECT GROUP_CONCAT(t.name,'、') FROM customer_tags ct JOIN tags t ON t.tag_id=ct.tag_id
+                         WHERE ct.customer_id=c.customer_id) AS tag_names,
+                       (SELECT COUNT(*) FROM communications m2
+                         WHERE m2.customer_id=c.customer_id AND m2.communication_date=?) AS today_count
+                FROM customers c
+                WHERE c.status='active' AND EXISTS(
+                    SELECT 1 FROM communications m WHERE m.customer_id=c.customer_id AND m.communication_date=?)
+                  {sw}
+                ORDER BY today_count DESC, c.customer_name""", [d, d] + sa))
+        comms = rows(conn.execute(
+            f"""SELECT m.customer_id, m.round_number, m.communication_date, m.content, m.contact_result,
+                       m.grade_after, m.next_follow_up_date
+                FROM communications m JOIN customers c ON c.customer_id=m.customer_id
+                WHERE m.communication_date=?{sw}
+                ORDER BY m.customer_id, m.round_number""", [d] + sa))
+    by = {}
+    for m in comms:
+        by.setdefault(m["customer_id"], []).append(m)
+    for it in items:
+        it["today_comms"] = by.get(it["customer_id"], [])
+    return {"date": d, "count": len(items), "items": items}

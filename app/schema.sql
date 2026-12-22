@@ -190,3 +190,22 @@ CREATE TABLE IF NOT EXISTS customer_tags (
     PRIMARY KEY (customer_id, tag_id)
 );
 CREATE INDEX IF NOT EXISTS idx_ctag_tag ON customer_tags(tag_id);
+
+
+-- ---------- 每日推荐快照（当日名单固定，不递补） ----------
+CREATE TABLE IF NOT EXISTS recommend_snapshots (
+    snapshot_date TEXT NOT NULL,
+    user_id       INTEGER NOT NULL,
+    customer_id   TEXT NOT NULL,
+    rank          INTEGER NOT NULL DEFAULT 0,
+    rules_hash    TEXT,
+    created_at    TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    PRIMARY KEY (snapshot_date, user_id, customer_id)
+);
+CREATE INDEX IF NOT EXISTS idx_recsnap_user ON recommend_snapshots(snapshot_date, user_id, rank);
+
+-- ---------- 导出流水号（同一天多次导出自动编号） ----------
+CREATE TABLE IF NOT EXISTS export_counters (
+    key TEXT PRIMARY KEY,
+    seq INTEGER NOT NULL DEFAULT 0
+);
