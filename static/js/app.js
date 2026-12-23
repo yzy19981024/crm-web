@@ -770,9 +770,10 @@
     inp.addEventListener('blur', function () { finish(false); });
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } else if (e.key === 'Escape') { finish(true); } });
   }
-  var CONTACT_RESULTS = ['接通 · 有效沟通', '未接听', '挂断', '微信沟通'];
+  var CONTACT_RESULTS = ['接通', '未接听', '挂断', '微信沟通'];
   function editContactResult(cid, el) {
     var cur = el.textContent.trim(); if (cur === '未填写') cur = '';
+    if (cur === '接通 · 有效沟通') cur = '接通'; // 兼容旧值
     var sel = document.createElement('select'); sel.className = 'inline-select';
     var list = [''].concat(CONTACT_RESULTS);
     if (cur && list.indexOf(cur) < 0) list.push(cur);
@@ -913,7 +914,7 @@
         '<div class="mfld"><label>沟通时间</label><input type="date" name="communication_date" value="' + today + '"></div>' +
         '<div class="mfld"><label>沟通轮次</label><input type="number" min="1" step="1" name="round_number" placeholder="自动（第 ' + nextR + ' 轮）" autocomplete="off"><span class="hint">留空 = 自动（第 ' + nextR + ' 轮，即现有最大轮次 + 1）；也可直接输入任意轮次</span></div>' +
         '<div class="mfld full"><label>沟通内容 *</label><textarea name="content" placeholder="记录本次通话要点、客户需求、后续安排…"></textarea></div>' +
-        '<div class="mfld"><label>通话结果</label><select name="contact_result">' + opt('', '未选择') + opt('接通 · 有效沟通', '接通 · 有效沟通') + opt('未接听', '未接听') + opt('挂断', '挂断') + opt('微信沟通', '微信沟通') + '</select></div>' +
+        '<div class="mfld"><label>通话结果</label><select name="contact_result">' + opt('', '未选择') + opt('接通', '接通') + opt('未接听', '未接听') + opt('挂断', '挂断') + opt('微信沟通', '微信沟通') + '</select></div>' +
         '<div class="mfld"><label>下次跟进日期</label><input type="date" name="next_follow_up_date"></div>' +
         '<div class="mfld full"><label>附件（可选，可多选）</label><input type="file" name="files" multiple></div>' +
         '<div class="mfld full"><label>修改客户分级</label><div class="radio-row">' + ['A', 'B', 'C', 'D'].map(function (g) { return '<span class="chip ' + ((c.grade || 'C') === g ? 'on' : '') + '" data-g="' + g + '" onclick="App.pickGrade(this)">' + g + ' 级</span>'; }).join('') + '</div><input type="hidden" name="grade_after" value="' + esc(c.grade || 'C') + '"><span class="hint">保存后同步更新客户主表分级</span></div>' +
