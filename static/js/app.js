@@ -908,12 +908,10 @@
     var maxR = 0;
     (window.__curComms || []).forEach(function (m) { if (m && m.round_number > maxR) maxR = m.round_number; });
     var nextR = Math.max((c.communication_count || 0), maxR) + 1;
-    var roundList = '';
-    for (var ri = 1; ri <= maxR + 1; ri++) roundList += '<option value="' + ri + '">第 ' + ri + ' 轮</option>';
     openModal('<div class="modal-h"><div><b>新增沟通记录</b><div class="sub">客户：' + esc(short(c.customer_name || '', 24)) + ' · ' + esc(id) + '</div></div><button class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
       '<form onsubmit="App.saveComm(event,\'' + id + '\')"><div class="modal-b">' +
         '<div class="mfld"><label>沟通时间</label><input type="date" name="communication_date" value="' + today + '"></div>' +
-        '<div class="mfld"><label>沟通轮次</label><input type="number" min="1" step="1" name="round_number" list="roundOptions" placeholder="自动（第 ' + nextR + ' 轮）" autocomplete="off"><datalist id="roundOptions">' + roundList + '</datalist><span class="hint">留空 = 自动（第 ' + nextR + ' 轮）；可直接输入任意轮次，也可从下拉建议中选择</span></div>' +
+        '<div class="mfld"><label>沟通轮次</label><input type="number" min="1" step="1" name="round_number" placeholder="自动（第 ' + nextR + ' 轮）" autocomplete="off"><span class="hint">留空 = 自动（第 ' + nextR + ' 轮，即现有最大轮次 + 1）；也可直接输入任意轮次</span></div>' +
         '<div class="mfld full"><label>沟通内容 *</label><textarea name="content" placeholder="记录本次通话要点、客户需求、后续安排…"></textarea></div>' +
         '<div class="mfld"><label>通话结果</label><select name="contact_result">' + opt('', '未选择') + opt('接通 · 有效沟通', '接通 · 有效沟通') + opt('未接听', '未接听') + opt('挂断', '挂断') + opt('微信沟通', '微信沟通') + '</select></div>' +
         '<div class="mfld"><label>下次跟进日期</label><input type="date" name="next_follow_up_date"></div>' +
