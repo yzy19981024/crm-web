@@ -43,18 +43,21 @@ def dashboard(user=Depends(get_current_user)):
 
 @router.get("/version")
 def version(user=Depends(get_current_user)):
-    """数据版本签名：任何增删改都会改变它，供前端轮询做实时更新。"""
+    """数据版本签名：当前账号可见范围内的增删改都会改变它，供前端轮询做无感刷新。
+
+    管理员范围=全部客户；普通账号=仅本人客户，因此别人的数据变化不会触发本人页面刷新。
+    """
+    sw, sa = _scope(user)
     with db() as conn:
-        row = conn.execute(
-            """SELECT
-                 (SELECT COUNT(*) FROM customers),
-                 (SELECT COUNT(*) FROM communications),
-                 (SELECT COALESCE(MAX(updated_at),'') FROM customers),
-                 (SELECT COALESCE(MAX(created_at),'') FROM communications),
-                 (SELECT COALESCE(SUM(status='active'),0) FROM customers),
-                 (SELECT COALESCE(MAX(communication_date),'') FROM communications),
-                 (SELECT COUNT(*) FROM tags),
-                 (SELECT COUNT(*) FROM customer_tags)"""
-        ).fetchone()
+        row = (
+            conn.execute(f"SELECT COUNT(*) FROM customers c WHERE 1=1{sw}", sa).fetchone()[0],
+            conn.execute(f"SELECT COUNT(*) FROM communications m JOIN customers c ON c.customer_id=m.customer_id WHERE 1=1{sw}", sa).fetchone()[0],
+            conn.execute(f"SELECT COALESCE(MAX(c.updated_at),'') FROM customers c WHERE 1=1{sw}", sa).fetchone()[0],
+            conn.execute(f"SELECT COALESCE(MAX(m.created_at),'') FROM communications m JOIN customers c ON c.customer_id=m.customer_id WHERE 1=1{sw}", sa).fetchone()[0],
+            conn.execute(f"SELECT COALESCE(SUM(c.status='active'),0) FROM customers c WHERE 1=1{sw}", sa).fetchone()[0],
+            conn.execute(f"SELECT COALESCE(MAX(m.communication_date),'') FROM communications m JOIN customers c ON c.customer_id=m.customer_id WHERE 1=1{sw}", sa).fetchone()[0],
+            conn.execute("SELECT COUNT(*) FROM tags").fetchone()[0],
+            conn.execute(f"SELECT COUNT(*) FROM customer_tags ct JOIN customers c ON c.customer_id=ct.customer_id WHERE 1=1{sw}", sa).fetchone()[0],
+        )
     sig = "|".join(str(x) for x in row)
     return {"ok": True, "v": sig, "server_time": date.today().isoformat()}

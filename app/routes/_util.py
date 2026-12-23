@@ -8,7 +8,8 @@ def get_owned_customer(conn, user, customer_id):
         raise HTTPException(status_code=404, detail="客户不存在")
     cust = dict(row)
     if user.get("role") != "admin" and cust.get("owner_user_id") != user["user_id"]:
-        raise HTTPException(status_code=403, detail="无权访问该客户")
+        # 不属于当前账号的客户统一按「不存在」处理，避免泄露其他账户的数据
+        raise HTTPException(status_code=404, detail="客户不存在")
     return cust
 
 
