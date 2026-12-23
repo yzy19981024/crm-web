@@ -1079,7 +1079,7 @@
           '<div class="mini muted" style="margin-top:10px">导出包含原始备注全文与来源追溯，确保可回溯；销售仅导出自己名下客户。</div>' +
         '</div></div>' +
       '</div>' +
-      '<div class="card" style="margin-top:14px"><div class="card-h"><b>导入批次记录</b><span class="sub">删除批次会归档该批次客户</span></div>' +
+      '<div class="card" style="margin-top:14px"><div class="card-h"><b>导入批次记录</b><span class="sub">删除批次需密码校验 · 客户归档保留 · 删除前自动备份</span></div>' +
         '<div class="card-b" style="padding:0" id="batchTable"><div class="empty">加载中…</div></div></div>';
     loadBatches();
   }
@@ -1194,15 +1194,56 @@
     try { d = await api('/api/batches'); } catch (e) { el.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
     if (!d.items.length) { el.innerHTML = '<div class="empty">暂无导入记录</div>'; return; }
     var rows = d.items.map(function (b) {
-      var st = b.status === 'success' ? '<span class="gpill A" style="color:#12b76a;background:#eafaf3;border-color:#12b76a33">成功</span>' : '<span class="pill">' + esc(b.status) + '</span>';
-      return '<tr><td>#' + b.batch_id + '</td><td class="mini">' + esc(short(b.filename, 30)) + '</td><td class="mini">' + (b.import_mode === 'wide' ? '宽表' : '两Sheet') + '</td><td class="mini">' + esc(dt(b.uploaded_at)) + '</td><td>' + b.total_rows + '</td><td><b style="color:#12b76a">+' + b.inserted + '</b></td><td>' + b.updated + '</td><td>' + b.skipped + '</td>' + (USER.role === 'admin' ? '<td class="mini">' + esc(b.owner_name || '') + '</td>' : '') + '<td>' + st + '</td><td><button class="btn danger sm" onclick="App.deleteBatch(' + b.batch_id + ')">删除</button></td></tr>';
+      var act = b.status === 'deleted' ? '<span class="mini muted">—</span>'
+        : '<button class="btn danger sm" onclick="App.deleteBatch(' + b.batch_id + ')">删除</button>';
+      return '<tr><td>#' + b.batch_id + '</td><td class="mini">' + esc(short(b.filename, 30)) + '</td><td class="mini">' + (b.import_mode === 'wide' ? '宽表' : '两Sheet') + '</td><td class="mini">' + esc(dt(b.uploaded_at)) + '</td><td>' + b.total_rows + '</td><td><b style="color:#12b76a">+' + b.inserted + '</b></td><td>' + b.updated + '</td><td>' + b.skipped + '</td>' + (USER.role === 'admin' ? '<td class="mini">' + esc(b.owner_name || '') + '</td>' : '') + '<td>' + batchStatusPill(b.status) + '</td><td>' + act + '</td></tr>';
     }).join('');
     el.innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>批次</th><th>文件名</th><th>模式</th><th>时间</th><th>行数</th><th>新增</th><th>更新</th><th>跳过</th>' + (USER.role === 'admin' ? '<th>上传人</th>' : '') + '<th>状态</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
+  function batchStatusPill(st) {
+    if (st === 'success') return '<span class="gpill A" style="color:#12b76a;background:#eafaf3;border-color:#12b76a33">成功</span>';
+    if (st === 'deleted') return '<span class="pill" style="color:#b42318;background:#fef3f2;border-color:#fecdca">已删除</span>';
+    return '<span class="pill">' + esc(st) + '</span>';
+  }
   async function deleteBatch(id) {
-    if (!confirm('确定删除该批次？该批次导入的客户将被归档。')) return;
-    try { await api('/api/batches/' + id, { method: 'DELETE' }); toast('已删除批次'); loadBatches(); state.meta = null; }
-    catch (e) { toast(e.message, 'err'); }
+    var b = null;
+    try { var d = await api('/api/batches'); b = (d.items || []).filter(function (x) { return x.batch_id === id; })[0]; } catch (e) { }
+    if (b && b.status === 'deleted') { toast('该批次已删除', 'err'); return; }
+    var title = b ? ('批次 #' + id + '「' + b.filename + '」') : ('批次 #' + id);
+    if (!confirm('删除导入批次？\n\n' + title + '\n该批次导入的客户会从客户列表 / 每日推荐中隐藏（归档保留），批次记录标记为已删除。\n删除前系统会自动生成独立备份，该备份不受本次删除影响。\n\n此操作不可撤销，是否继续？')) return;
+    openBatchDeleteModal(id, b);
+  }
+  function openBatchDeleteModal(id, b) {
+    var info = b
+      ? ('批次 #' + b.batch_id + ' · ' + esc(b.filename) + ' · ' + (b.import_mode === 'wide' ? '宽表' : '两Sheet') +
+         '<br>行数 ' + b.total_rows + ' · 新增 ' + b.inserted + ' · 更新 ' + b.updated + ' · 跳过 ' + b.skipped +
+         '<br>上传人 ' + esc(b.owner_name || '') + ' · ' + esc(dt(b.uploaded_at)))
+      : ('批次 #' + id);
+    openModal('<div class="modal-h"><div><b>二次确认 · 删除导入批次</b><div class="sub">需输入当前登录账号的密码</div></div><button class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
+      '<form onsubmit="App.confirmDeleteBatch(event,' + id + ')"><div class="modal-b">' +
+        '<div class="imp-hint" style="margin-bottom:12px">' + info + '</div>' +
+        '<div class="mfld full"><label>当前账号登录密码 *</label><input type="password" id="dbBatchPwd" autocomplete="current-password" placeholder="请输入密码后确认删除"></div>' +
+        '<div class="mini muted">删除前系统会自动创建一份独立备份（管理员可在「备份」页下载）；删除批次不会删除该备份。客户将被归档隐藏，可由备份恢复。</div>' +
+      '</div><div class="modal-f"><button type="button" class="btn ghost" onclick="App.closeModal()">取消</button>' +
+      '<button type="submit" class="btn danger">确认删除</button></div></form>');
+    setTimeout(function () { var el = $('#dbBatchPwd'); if (el) el.focus(); }, 60);
+  }
+  async function confirmDeleteBatch(e, id) {
+    if (e && e.preventDefault) e.preventDefault();
+    var el = $('#dbBatchPwd'); var pwd = el ? el.value : '';
+    if (!pwd) { toast('请输入当前账号的登录密码', 'err'); return; }
+    var btn = $('.modal .btn.danger'); if (btn) { btn.disabled = true; btn.textContent = '删除中…'; }
+    try {
+      var r = await api('/api/batches/' + id, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pwd }) });
+      closeModal();
+      toast('已删除批次' + (r.backup && r.backup.name ? '，已自动备份' : ''));
+      state.meta = null;
+      if (typeof markDataChanged === 'function') markDataChanged();
+      if (state.currentView === 'admin') adminBatches(); else loadBatches();
+    } catch (err) {
+      if (btn) { btn.disabled = false; btn.textContent = '确认删除'; }
+      toast(err.message, 'err');
+    }
   }
   var expState = { scope: 'all', fmt: 'xlsx', inc: { customers: true, communications: true, wide: true } };
   function pickExp(el, single) {
@@ -1324,11 +1365,13 @@
     var body = $('#adminBody'); var d;
     try { d = await api('/api/batches'); } catch (e) { body.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
     var rows = d.items.map(function (b) {
-      return '<tr><td>#' + b.batch_id + '</td><td class="mini">' + esc(short(b.filename, 34)) + '</td><td>' + b.total_rows + '</td><td>+' + b.inserted + '</td><td>' + b.updated + '</td><td>' + b.skipped + '</td><td class="mini">' + esc(b.owner_name || '') + '</td><td class="mini">' + esc(dt(b.uploaded_at)) + '</td><td>' + b.status + '</td><td><button class="btn danger sm" onclick="App.deleteBatch2(' + b.batch_id + ')">归档</button></td></tr>';
+      var act = b.status === 'deleted' ? '<span class="mini muted">—</span>'
+        : '<button class="btn danger sm" onclick="App.deleteBatch(' + b.batch_id + ')">删除</button>';
+      return '<tr><td>#' + b.batch_id + '</td><td class="mini">' + esc(short(b.filename, 34)) + '</td><td>' + b.total_rows + '</td><td>+' + b.inserted + '</td><td>' + b.updated + '</td><td>' + b.skipped + '</td><td class="mini">' + esc(b.owner_name || '') + '</td><td class="mini">' + esc(dt(b.uploaded_at)) + '</td><td>' + batchStatusPill(b.status) + '</td><td>' + act + '</td></tr>';
     }).join('') || '<tr><td colspan="10" class="empty">暂无</td></tr>';
     body.innerHTML = '<div class="card"><div class="card-b" style="padding:0"><div class="table-wrap"><table class="table"><thead><tr><th>批次</th><th>文件名</th><th>行数</th><th>新增</th><th>更新</th><th>跳过</th><th>上传人</th><th>时间</th><th>状态</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div></div></div>';
   }
-  async function deleteBatch2(id) { if (!confirm('归档该批次及其客户？')) return; try { await api('/api/batches/' + id, { method: 'DELETE' }); toast('已归档'); adminBatches(); } catch (e) { toast(e.message, 'err'); } }
+  function deleteBatch2(id) { return deleteBatch(id); }
 
   async function adminSettings() {
     var body = $('#adminBody'); var rr;
@@ -1390,6 +1433,16 @@
       '<div class="card"><div class="card-h"><b>数据备份文件</b><span class="sub">目录：' + esc(d.dir) + '</span>' +
         '<button class="btn sm" onclick="App.createBackup()">＋ 立即备份</button></div>' +
       '<div class="card-b" style="padding:0"><div class="table-wrap"><table class="table"><thead><tr><th>备份文件</th><th>大小</th><th>时间</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div></div></div>';
+    var auto = null;
+    try { auto = await api('/api/admin/backups/auto'); } catch (e) { auto = null; }
+    if (auto) {
+      var arows = (auto.items || []).slice(0, 50).map(function (a) {
+        return '<tr><td>' + esc(a.label) + '</td><td class="mini">' + esc(a.name) + '</td><td>' + fmtSize(a.size) + '</td><td class="mini">' + new Date(a.mtime * 1000).toLocaleString() + '</td>' +
+          '<td><a class="btn sm" href="/api/admin/backups/auto/' + encodeURIComponent(a.name) + '">下载到本地</a></td></tr>';
+      }).join('') || '<tr><td colspan="5" class="empty">暂无自动备份（每次导入 / 删除批次时自动生成）</td></tr>';
+      body.innerHTML += '<div class="card" style="margin-top:14px"><div class="card-h"><b>导入 / 删除批次自动备份</b><span class="sub">独立保存 · 最近 ' + auto.keep + ' 份 · 不受批次删除影响</span></div>' +
+        '<div class="card-b" style="padding:0"><div class="table-wrap"><table class="table"><thead><tr><th>类型</th><th>文件</th><th>大小</th><th>时间</th><th>操作</th></tr></thead><tbody>' + arows + '</tbody></table></div></div></div>';
+    }
   }
   async function createBackup() { try { var d = await api('/api/admin/backups', { method: 'POST' }); toast('已创建备份：' + d.name); adminBackups(); } catch (e) { toast(e.message, 'err'); } }
   async function deleteBackup(name) { if (!confirm('删除该备份文件？')) return; try { await api('/api/admin/backups/' + encodeURIComponent(name), { method: 'DELETE' }); toast('已删除'); adminBackups(); } catch (e) { toast(e.message, 'err'); } }
@@ -1536,7 +1589,7 @@
     pickRuleGrade: pickRuleGrade, toggleRule: toggleRule, saveRules: saveRules,
     onFilePick: onFilePick, previewImport: previewImport, impReset: impReset, impPickName: impPickName, doImport: doImport, doExport: doExport, pickExp: pickExp, deleteBatch: deleteBatch,
     adminTab: adminTab, editAdminField: editAdminField, addTag: addTag, saveTag: saveTag, delTag: delTag, addUser: addUser, saveUser: saveUser, editUser: editUser, updateUser: updateUser, resetPwd: resetPwd, toggleUser: toggleUser, delUser: delUser, deleteBatch2: deleteBatch2,
-    closeModal: closeModal, createBackup: createBackup, deleteBackup: deleteBackup, closeTab: closeTab, exportContacted: exportContacted, loadSideStats: loadSideStats,
+    closeModal: closeModal, openBatchDeleteModal: openBatchDeleteModal, confirmDeleteBatch: confirmDeleteBatch, createBackup: createBackup, deleteBackup: deleteBackup, closeTab: closeTab, exportContacted: exportContacted, loadSideStats: loadSideStats,
     refreshAll: refreshAll, reloadCurrent: reloadCurrent, startAutoRefresh: startAutoRefresh, refreshIfChanged: refreshIfChanged,
   };
 

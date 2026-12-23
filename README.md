@@ -30,7 +30,7 @@
 | 新客户导入 | Excel 上传 + 字段映射 + 去重；**两种模板：两 Sheet（客户+沟通）/ 单表宽表** |
 | 模板下载 | 两种模板均可下载（含说明页） |
 | 数据库导出 | 全库 / 当前筛选；Excel（客户/沟通/合并宽表三 Sheet）或 CSV；销售仅导出自己客户 |
-| 管理员 | 用户管理、导入批次、系统设置、操作日志 |
+| 管理员 | 用户管理、导入批次（删除需密码校验）、数据备份（含导入自动备份）、系统设置、操作日志 |
 | 响应式 UI | 桌面 / 平板 / 手机自适应，侧栏抽屉、表格横向滚动 |
 | 可维护性 | 分层结构、集中配置、模板继承、CSS 变量、REST API 清晰分层 |
 
@@ -83,6 +83,7 @@ crm_app/
 │  ├─ css/app.css         # ★ 全部样式 + 响应式断点（CSS 变量集中配色）
 │  └─ js/app.js           # 单页应用逻辑（按视图分函数）
 ├─ data/crm.db            # SQLite 数据库（请定期备份）
+├─ backups/auto/          # 导入 / 删除批次时自动生成的独立备份
 └─ tests/                 # smoke.py 接口测试、ui_test.py 浏览器截图测试
 ```
 
@@ -94,6 +95,11 @@ crm_app/
 - **加新页面**：`templates/app.html` 增加 `<section id="view-xxx">`，`app.js` 的 `nav()` + `renderXxx()`。
 
 ---
+
+## 删除导入批次（原「归档」）
+- 导入批次列表里的「删除」= 该批次导入的客户归档隐藏（不再出现在客户列表 / 每日推荐 / 报表），批次记录标记「已删除」；数据仍保留，可由备份恢复。
+- 防误删两步：① 浏览器确认框（列出批次信息与影响）；② 二次确认弹窗要求输入**当前登录账号密码**，后端校验通过才执行（销售仅能删自己上传的批次；管理员可删所有用户批次，但同样需要自己的密码）。
+- 每次导入、每次删除批次都会自动生成**独立备份** `backups/auto/crm_auto_*.tar.gz`（含 crm.db 与附件），保留最近 200 份；管理员「数据备份」页可查看下载。该备份**不受批次删除影响**。
 
 ## 四、数据模型
 
@@ -112,8 +118,10 @@ crm_app/
 - 客户：`GET/POST /api/customers`，`GET/PUT/DELETE /api/customers/{id}`，`GET /api/customers/meta`
 - 沟通：`GET/POST /api/customers/{id}/communications`，`PUT/DELETE /api/communications/{id}`
 - 推荐：`GET /api/recommend`（当日快照冻结），`GET/PUT /api/settings/recommend`（PUT 后名单重算），`GET /api/export-recommend`
-- 导入导出：`GET /api/template?mode=two_sheet|wide`，`POST /api/import`，`GET /api/export`，`GET /api/batches`
+- 导入导出：`GET /api/template?mode=two_sheet|wide`，`POST /api/import/preview`（导入前检查），`POST /api/import`，`GET /api/export`，`GET /api/batches`
+- 删除批次：`DELETE /api/batches/{id}`，body 需 `{"password":"当前登录账号密码"}`；仅归档该批次客户并标记批次已删除，删除前自动备份
 - 管理：`GET/POST/PUT/DELETE /api/admin/users`，`GET /api/admin/logs`
+- 备份：`GET/POST /api/admin/backups`（每日备份），`GET /api/admin/backups/auto`（导入 / 删除批次自动备份）
 - 附件：`POST /api/communications/{id}/attachments`，`GET/DELETE /api/attachments/{id}`
 - 沟通导出：`GET /api/customers/{id}/communications/export`，`GET /api/export-communications`
 - 报表：`GET /api/reports`，`GET /api/reports/contacted-today`（今日联系客户清单）

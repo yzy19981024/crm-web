@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse
 from app.config import PROJECT_DIR
 from app.database import db, log_action
 from app.deps import require_admin
+from app.services.backup_service import AUTO_DIR, AUTO_KEEP, AUTO_RE, list_auto
 
 router = APIRouter(prefix="/api/admin", tags=["backup"])
 
@@ -78,6 +79,25 @@ def create_backup(user=Depends(require_admin)):
         log_action(conn, user["user_id"], "创建备份", "backup", name, "")
     st = (BACKUP_DIR / name).stat()
     return {"ok": True, "name": name, "size": st.st_size, "mtime": int(st.st_mtime)}
+
+
+@router.get("/backups/auto")
+def list_auto_backups(user=Depends(require_admin)):
+    """导入 / 删除批次时自动生成的备份（独立保存，不受批次删除影响）。"""
+    items = list_auto()
+    return {"items": items, "dir": str(AUTO_DIR), "keep": AUTO_KEEP,
+            "latest": items[0] if items else None}
+
+
+@router.get("/backups/auto/{name}")
+def download_auto_backup(name: str, user=Depends(require_admin)):
+    if not AUTO_RE.match(name):
+        raise HTTPException(status_code=400, detail="非法文件名")
+    path = AUTO_DIR / name
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="备份不存在")
+    return FileResponse(str(path), media_type="application/gzip",
+                        headers={"Content-Disposition": "attachment; filename*=UTF-8''" + quote(name)})
 
 
 @router.get("/backups/{name}")

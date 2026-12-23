@@ -3,13 +3,14 @@ import hashlib
 import io
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 
 from app.config import MAX_UPLOAD_MB
 from app.database import db, log_action
 from app.deps import get_current_user
-from app.services import excel_service
+from app.security import verify_password
+from app.services import backup_service, excel_service
 from app.services.recommend_service import compute
 
 router = APIRouter(prefix="/api", tags=["imports"])
@@ -53,12 +54,20 @@ async def import_excel(file: UploadFile = File(...), mode: str = Form("two_sheet
         dup = conn.execute(
             "SELECT batch_id FROM import_batches WHERE file_hash=? AND uploaded_by=? AND status='success'",
             (file_hash, user["user_id"])).fetchone()
+    # 每次导入都自动备份（备份独立保存，删除批次不影响）
+    note = f"用户 {user.get('username', '')} 导入「{file.filename or '导入.xlsx'}」，模式 {mode}"
+    snap_before = backup_service.snapshot("before_import", note)
     result = excel_service.import_file(user, file.filename or "导入.xlsx", content, mode, name_col=name_col)
+    snap_after = backup_service.snapshot(
+        "after_import", f"批次#{result.get('batch_id')} 新增{result['inserted']} 更新{result['updated']} 跳过{result['skipped']}")
     with db() as conn:
         conn.execute("UPDATE import_batches SET file_hash=? WHERE batch_id=?", (file_hash, result.get("batch_id")))
         log_action(conn, user["user_id"], "导入Excel", "import_batches", result.get("batch_id"),
                    f"新增{result['inserted']} 更新{result['updated']} 跳过{result['skipped']}")
+        log_action(conn, user["user_id"], "自动备份", "backup", snap_before["name"], snap_before["label"])
+        log_action(conn, user["user_id"], "自动备份", "backup", snap_after["name"], snap_after["label"])
     result["duplicate"] = bool(dup)
+    result["backups"] = [snap_before, snap_after]
     return result
 
 
@@ -75,17 +84,30 @@ def list_batches(user=Depends(get_current_user)):
 
 
 @router.delete("/batches/{batch_id}")
-def delete_batch(batch_id: int, user=Depends(get_current_user)):
+def delete_batch(batch_id: int, payload: dict | None = Body(default=None), user=Depends(get_current_user)):
+    """删除批次：需当前登录账号的密码二次校验；删除前自动生成独立备份。"""
+    pwd = str((payload or {}).get("password") or "")
+    if not pwd:
+        raise HTTPException(status_code=400, detail="请输入当前账号的登录密码以确认删除")
     with db() as conn:
+        u = conn.execute("SELECT password_hash FROM users WHERE user_id=?", (user["user_id"],)).fetchone()
+        if not u or not verify_password(pwd, u["password_hash"]):
+            raise HTTPException(status_code=400, detail="密码不正确，未执行删除")
         b = conn.execute("SELECT * FROM import_batches WHERE batch_id=?", (batch_id,)).fetchone()
         if not b:
             raise HTTPException(status_code=404, detail="批次不存在")
+        if (b["status"] or "") == "deleted":
+            raise HTTPException(status_code=400, detail="该批次已删除")
         if user.get("role") != "admin" and b["uploaded_by"] != user["user_id"]:
             raise HTTPException(status_code=403, detail="无权操作")
+    snap = backup_service.snapshot("before_delete_batch", f"批次#{batch_id} {b['filename']}（删除前自动备份）")
+    with db() as conn:
         conn.execute("UPDATE customers SET status='archived' WHERE import_batch_id=?", (batch_id,))
         conn.execute("UPDATE import_batches SET status='deleted' WHERE batch_id=?", (batch_id,))
-        log_action(conn, user["user_id"], "删除批次", "import_batches", batch_id, b["filename"])
-    return {"ok": True}
+        log_action(conn, user["user_id"], "删除批次", "import_batches", batch_id,
+                   f"{b['filename']}；删除前自动备份 {snap['name']}")
+        log_action(conn, user["user_id"], "自动备份", "backup", snap["name"], snap["label"])
+    return {"ok": True, "backup": snap}
 
 
 @router.get("/export")
