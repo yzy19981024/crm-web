@@ -342,6 +342,7 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}
 .gpill-select:focus{box-shadow:0 0 0 2px #e6efff}
 /* 客户信息可读性增强：优先字段加大加粗 */
 .cell-strong{font-size:12.8px;font-weight:600;color:#1b2942}
+.nowrap{white-space:nowrap}
 .cname-btn{font-size:13.5px;font-weight:700}
 .pgrid .kv.primary .k{font-size:12.5px;font-weight:700;color:#3a4a63}
 .pgrid .kv.primary .v,.pgrid .kv.primary .v .editable{font-size:14px;font-weight:700;color:#16233a}

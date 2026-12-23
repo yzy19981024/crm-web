@@ -326,7 +326,7 @@
       return '<div class="bar"><span class="bar-val">' + x.count + '</span><i style="height:' + h + 'px"></i><em>' + esc(x.month.slice(5)) + '月</em></div>';
     }).join('') || '<div class="empty">暂无沟通数据</div>';
     var recRows = (d.recommend_top || []).map(function (r) {
-      return '<tr><td class="cname">' + esc(short(r.customer_name, 22)) + '</td><td>' + fmt(r.province) + ' ' + fmt(r.city) + '</td><td>' + gp(r.grade) + '</td><td>' + fmt(r.last_communication_date) + '</td><td><b style="color:#e5484d">' + (r.gap_days == null ? '—' : r.gap_days) + '</b> 天</td></tr>';
+      return '<tr><td class="cname">' + esc(short(r.customer_name, 22)) + '</td><td>' + fmt(r.province) + ' ' + fmt(r.city) + '</td><td>' + gp(r.grade) + '</td><td class="nowrap">' + fmt(r.last_communication_date) + '</td><td class="nowrap"><b style="color:#e5484d">' + (r.gap_days == null ? '—' : r.gap_days) + '</b> 天</td></tr>';
     }).join('') || '<tr><td colspan="5" class="empty">暂无推荐</td></tr>';
     var backupBanner = '';
     if (USER.role === 'admin') {
@@ -401,7 +401,7 @@
     if (key === 'phone') return '<span class="cell-strong">' + esc(r.phone_raw || '—') + '</span>';
     if (key === 'address') return '<span class="cell-strong" title="' + esc(r.address || '') + '">' + esc(short(r.address || '—', 34)) + '</span>';
     if (key === 'comm') return '<span class="pill cell-strong">' + r.communication_count + ' 次</span>';
-    if (key === 'last') return '<span class="cell-strong">' + (r.last_communication_date ? esc(r.last_communication_date) : '<span class="date-missing">日期缺失</span>') + '</span>';
+    if (key === 'last') return '<span class="cell-strong nowrap">' + (r.last_communication_date ? esc(r.last_communication_date) : '<span class="date-missing">日期缺失</span>') + '</span>';
     if (key === 'grade') return gradeSelect(r);
     if (key === 'region') return '<span class="mini">' + esc((r.province || '—') + ' · ' + (r.city || '未填')) + '</span>';
     if (key === 'data_source') return '<span class="mini">' + esc(r.data_source || '—') + '</span>';
