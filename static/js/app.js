@@ -1063,10 +1063,13 @@
           '<input type="file" id="impFile" accept=".xlsx,.xlsm" class="hidden" onchange="App.onFilePick(this)">' +
           '<div class="mini" id="impFileName" style="margin-top:10px;color:#2463eb"></div>' +
           '<div class="switch-line" style="margin-top:12px"><label class="mini muted">导入模板</label>' +
-            '<select id="impMode" style="border:1px solid var(--line);border-radius:8px;padding:7px 9px"><option value="two_sheet">两 Sheet（客户 + 沟通）</option><option value="wide">单表宽表</option></select>' +
+            '<select id="impMode" style="border:1px solid var(--line);border-radius:8px;padding:7px 9px" onchange="App.impReset()"><option value="two_sheet">两 Sheet（客户 + 沟通）</option><option value="wide">单表宽表</option></select>' +
             '<a class="btn ghost sm" href="/api/template?mode=two_sheet">下载两Sheet模板</a>' +
             '<a class="btn ghost sm" href="/api/template?mode=wide">下载宽表模板</a></div>' +
-          '<button class="btn" style="width:100%;justify-content:center;margin-top:14px" onclick="App.doImport()">开始导入</button>' +
+          '<div id="impCheck" style="margin-top:12px"></div>' +
+          '<div style="display:flex;gap:8px;margin-top:14px">' +
+            '<button class="btn ghost" style="flex:1;justify-content:center" onclick="App.previewImport()">检查文件</button>' +
+            '<button class="btn" style="flex:1;justify-content:center" onclick="App.doImport()">开始导入</button></div>' +
         '</div></div>' +
         '<div class="card"><div class="card-h"><b>数据库导出</b><span class="sub">导出 Excel / CSV</span></div><div class="card-b">' +
           '<div class="mfld" style="margin-bottom:12px"><label>导出范围</label><div class="chips"><span class="chip on" data-exp="scope" data-v="all" onclick="App.pickExp(this)">全库导出</span><span class="chip" data-exp="scope" data-v="filtered" onclick="App.pickExp(this)">当前筛选结果</span></div></div>' +
@@ -1080,16 +1083,109 @@
         '<div class="card-b" style="padding:0" id="batchTable"><div class="empty">加载中…</div></div></div>';
     loadBatches();
   }
-  function onFilePick(inp) { $('#impFileName').textContent = inp.files[0] ? ('已选择：' + inp.files[0].name) : ''; }
+  var impCheck = null, impNameCol = '';
+  function onFilePick(inp) {
+    $('#impFileName').textContent = inp.files[0] ? ('已选择：' + inp.files[0].name) : '';
+    impCheck = null; impNameCol = '';
+    if (inp.files[0]) previewImport(true);
+  }
+  function impPickName(sel) { impNameCol = sel.value; previewImport(true); }
+  function impReset() { impCheck = null; var box = $('#impCheck'); if (box) box.innerHTML = ''; previewImport(true); }
+  async function previewImport(quiet) {
+    var inp = $('#impFile');
+    if (!inp || !inp.files[0]) { if (!quiet) toast('请先选择 Excel 文件', 'err'); return; }
+    var box = $('#impCheck'); if (!box) return;
+    box.innerHTML = '<div class="mini muted">正在检查文件（列对齐、表头识别、跳过原因）…</div>';
+    impCheck = null;
+    var fd = new FormData(); fd.append('file', inp.files[0]); fd.append('mode', $('#impMode').value);
+    fd.append('name_col', impNameCol || '');
+    try {
+      var d = await api('/api/import/preview', { method: 'POST', body: fd });
+      impCheck = d; renderImpCheck(d);
+      if (d.mode_suggest && $('#impMode').value !== d.mode_suggest) {
+        $('#impMode').value = d.mode_suggest;
+        toast('已自动识别为「' + (d.mode_suggest === 'wide' ? '单表宽表' : '两 Sheet') + '」文件');
+      }
+    } catch (e) {
+      box.innerHTML = '<div class="imp-check warn"><b>⚠ 文件检查失败</b><div class="mini" style="margin-top:6px">' + esc(e.message) + '</div></div>';
+    }
+  }
+  function renderImpCheck(d) {
+    var box = $('#impCheck'); if (!box) return;
+    var bad = (d.skipped_missing_name || 0) > 0 || (d.importable || 0) === 0;
+    var out = [];
+    out.push('<div class="imp-check ' + (bad ? 'warn' : 'ok') + '">');
+    out.push('<div><b>' + (bad ? '⚠ 文件可能有问题' : '✓ 文件可导入') + '</b>' +
+             '<span class="mini muted">· 工作表「' + esc(d.sheet) + '」· 表头第 ' + d.header_row + ' 行 · 数据 ' + d.rows + ' 行</span></div>');
+    out.push('<div class="imp-nums"><span>可导入 <b>' + (d.importable || 0) + '</b> 行</span>' +
+             '<span>缺客户名称 <b>' + (d.skipped_missing_name || 0) + '</b> 行</span>' +
+             '<span>无沟通内容 <b>' + (d.skipped_missing_content || 0) + '</b> 行</span></div>');
+    if (d.missing_required && d.missing_required.length)
+      out.push('<div class="mini" style="color:#b42318;margin-top:6px">未识别到列：' + esc(d.missing_required.join('、')) + '</div>');
+    var cols = (d.header || []).slice(0, 16).map(function (c) { return c.col + ' ' + esc(c.header) + (c.mapped ? '' : '(未识别)'); }).join(' · ');
+    out.push('<div class="mini muted" style="margin-top:6px;line-height:1.6">表头：' + cols + '</div>');
+    if (d.note) out.push('<div class="mini" style="margin-top:6px;color:#2463eb">' + esc(d.note) + '</div>');
+    if (d.hint) out.push('<div class="imp-hint">' + esc(d.hint) + '</div>');
+    // 列错位时允许手工指定「客户名称」所在列
+    if ((d.skipped_missing_name || 0) > 0 && (d.columns || []).length) {
+      var candCols = (d.name_candidates || []).map(function (c) { return c.col; });
+      var opts = ['<option value="">自动识别（当前' + (d.name_column ? '取 ' + d.name_column + ' 列' : '未识别到') + '）</option>'];
+      d.columns.forEach(function (c) {
+        if (!c.filled) return;
+        var star = candCols.indexOf(c.col) >= 0 ? '★ ' : '';
+        var title = (c.header || '（无表头）') + (c.mapped ? '｜已识别：' + c.mapped : '');
+        var sample = (c.samples || []).slice(0, 2).join(' / ');
+        opts.push('<option value="' + c.col + '">' + star + c.col + ' 列 ' + esc(title) + ' · 示例：' + esc(sample) + '</option>');
+      });
+      out.push('<div class="imp-map"><label>「客户名称」实际所在的列：</label>' +
+               '<select id="impNameCol" onchange="App.impPickName(this)">' + opts.join('') + '</select>' +
+               '<div class="mini muted" style="margin-top:4px">数据整体错列时，可在这里选择真正的名称列后重新检查；带 ★ 的系统推测列。</div></div>');
+    }
+    if ((d.samples || []).length) {
+      out.push('<div class="mini muted" style="margin-top:8px">被跳过行的内容示例（可据此判断是否列错位）：</div>');
+      out.push('<div class="imp-samples">' + d.samples.slice(0, 4).map(function (sm) {
+        var kv = Object.keys(sm.values || {}).map(function (k) { return esc(k) + '=' + esc(sm.values[k]); }).join('　');
+        return '<div class="imp-sample"><b>第 ' + sm.row + ' 行</b>　' + (kv || '(该行只有空列)') + '</div>';
+      }).join('') + '</div>');
+    }
+    out.push('</div>');
+    box.innerHTML = out.join('');
+    var sel = $('#impNameCol');
+    if (sel && impNameCol) sel.value = impNameCol;
+  }
+  function showImpReport(d) {
+    var det = d.detail || {};
+    var h = '<div class="modal-h"><div><b>导入结果明细</b><div class="sub">新增 ' + d.inserted + ' · 更新 ' + d.updated + ' · 跳过 ' + d.skipped + ' · 沟通 ' + d.communications + '</div></div><button class="btn ghost sm" onclick="App.closeModal()">✕</button></div><div class="modal-b">';
+    if (det.skipped_missing_name) h += '<div class="imp-hint">有 <b>' + det.skipped_missing_name + '</b> 行因「客户名称」为空被跳过' + (det.name_column ? '（该列是 ' + det.name_column + ' 列）' : '') + '。</div>';
+    if (det.hint) h += '<div class="mini muted" style="margin:8px 0">' + esc(det.hint) + '</div>';
+    if ((det.samples || []).length) {
+      h += '<div class="mini muted" style="margin-top:8px">被跳过行示例：</div><div class="imp-samples">' + det.samples.slice(0, 6).map(function (sm) {
+        var kv = Object.keys(sm.values || {}).map(function (k) { return esc(k) + '=' + esc(sm.values[k]); }).join('　');
+        return '<div class="imp-sample"><b>第 ' + sm.row + ' 行</b>　' + (kv || '(空行)') + '</div>';
+      }).join('') + '</div>';
+    }
+    if (det.skipped_missing_content) h += '<div class="mini muted" style="margin-top:8px">另有 ' + det.skipped_missing_content + ' 行客户已导入，但「沟通内容」为空，未生成沟通记录。</div>';
+    h += '</div><div class="modal-f"><button class="btn" onclick="App.closeModal()">知道了</button></div>';
+    openModal(h);
+  }
   async function doImport() {
     var inp = $('#impFile');
     if (!inp.files[0]) return toast('请先选择 Excel 文件', 'err');
-    var fd = new FormData(); fd.append('file', inp.files[0]); fd.append('mode', $('#impMode').value);
+    var mode = $('#impMode').value;
+    if (!impCheck) { await previewImport(true); }
+    if (impCheck && (impCheck.skipped_missing_name || 0) > 0) {
+      if (!confirm('检查发现 ' + impCheck.rows + ' 行数据中有 ' + impCheck.skipped_missing_name +
+                   ' 行「客户名称」为空会被跳过，实际只能导入 ' + (impCheck.importable || 0) + ' 行。\n\n确定继续导入吗？')) return;
+    }
+    var fd = new FormData(); fd.append('file', inp.files[0]); fd.append('mode', mode);
+    fd.append('name_col', impNameCol || '');
     toast('正在导入，请稍候…');
     try {
       var d = await api('/api/import', { method: 'POST', body: fd });
       toast('导入完成：新增 ' + d.inserted + '，更新 ' + d.updated + '，跳过 ' + d.skipped + '，沟通 ' + d.communications);
+      impCheck = null; var box = $('#impCheck'); if (box) box.innerHTML = '';
       inp.value = ''; $('#impFileName').textContent = ''; state.meta = null; loadBatches();
+      if (d.detail && ((d.detail.skipped_missing_name || 0) > 0 || (d.detail.skipped_missing_content || 0) > 0)) showImpReport(d);
     } catch (e) { toast(e.message, 'err'); }
   }
   async function loadBatches() {
@@ -1438,7 +1534,7 @@
     toggleCustomer: toggleCustomer, reloadCurrent: reloadCurrent, toggleColPanel: toggleColPanel, setCol: setCol, resetCols: resetCols, editField: editField, editCommInline: editCommInline, editCommDate: editCommDate, editRound: editRound, editContactResult: editContactResult, editGrade: editGrade, saveGrade: saveGrade, editTags: editTags, saveTags: saveTags, copyCustomer: copyCustomer, rowToggle: rowToggle,
     uploadAttach: uploadAttach, deleteAttach: deleteAttach, exportComms: exportComms, exportCustomerComms: exportCustomerComms,
     pickRuleGrade: pickRuleGrade, toggleRule: toggleRule, saveRules: saveRules,
-    onFilePick: onFilePick, doImport: doImport, doExport: doExport, pickExp: pickExp, deleteBatch: deleteBatch,
+    onFilePick: onFilePick, previewImport: previewImport, impReset: impReset, impPickName: impPickName, doImport: doImport, doExport: doExport, pickExp: pickExp, deleteBatch: deleteBatch,
     adminTab: adminTab, editAdminField: editAdminField, addTag: addTag, saveTag: saveTag, delTag: delTag, addUser: addUser, saveUser: saveUser, editUser: editUser, updateUser: updateUser, resetPwd: resetPwd, toggleUser: toggleUser, delUser: delUser, deleteBatch2: deleteBatch2,
     closeModal: closeModal, createBackup: createBackup, deleteBackup: deleteBackup, closeTab: closeTab, exportContacted: exportContacted, loadSideStats: loadSideStats,
     refreshAll: refreshAll, reloadCurrent: reloadCurrent, startAutoRefresh: startAutoRefresh, refreshIfChanged: refreshIfChanged,

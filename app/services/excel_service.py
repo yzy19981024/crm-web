@@ -46,11 +46,254 @@ def _sheet(wb, keywords, exclude=()):
     return None
 
 
+# ---- 表头识别（容错：用户常改模板表头 / 加空格星号 / 表头不在第一行）----
+HEADER_ALIASES = {
+    "客户ID": ["客户id", "客户编号", "客户编码", "客户号", "编号", "ID"],
+    "客户名称": ["客户名称", "客户名", "客户", "名称", "客户姓名", "单位名称", "企业名称", "公司名称"],
+    "省份": ["省份", "省", "所在省份"],
+    "城市": ["城市", "市", "所在城市"],
+    "地址": ["地址", "客户地址", "详细地址", "单位地址", "通讯地址"],
+    "联系人": ["联系人", "姓名", "联系人姓名", "联络人"],
+    "联系电话": ["联系电话", "电话", "手机", "手机号", "手机号码", "联系方式", "电话号码"],
+    "客户来源类别": ["客户来源类别", "客户来源", "来源", "来源类别"],
+    "涉及来源表": ["涉及来源表", "来源表", "涉及来源"],
+    "仪器型号/设备": ["仪器型号/设备", "仪器型号", "设备", "仪器"],
+    "产品族/品名": ["产品族/品名", "产品族", "品名", "产品"],
+    "工程师/服务工程师": ["工程师/服务工程师", "工程师", "服务工程师"],
+    "客户分级": ["客户分级", "分级", "等级", "客户等级"],
+    "沟通日期": ["沟通日期", "联系日期", "日期"],
+    "沟通轮次": ["沟通轮次", "轮次", "沟通次数", "次数"],
+    "沟通内容": ["沟通内容", "沟通记录", "联络内容", "联系内容", "沟通情况", "内容", "备注"],
+    "通话结果": ["通话结果", "通话情况", "接通情况", "结果"],
+    "客户分级(沟通后)": ["客户分级(沟通后)", "沟通后分级", "分级(沟通后)"],
+    "下次跟进": ["下次跟进", "下次跟进日期", "下次联系", "跟进日期"],
+    "原始备注全文": ["原始备注全文", "原始备注", "备注全文"],
+    "原始备注字段": ["原始备注字段", "备注字段"],
+    "来源文件": ["来源文件", "来源表文件", "文件名"],
+}
+
+HEADER_SCAN_ROWS = 12
+
+
+def _normh(v):
+    s = str(v or "").strip().lower()
+    for ch in (" ", "\u3000", "*", "＊", "：", ":", "\n"):
+        s = s.replace(ch, "")
+    return s.replace("（", "(").replace("）", ")")
+
+
+_ALIAS_CANON = {}
+for _canon, _aliases in HEADER_ALIASES.items():
+    for _a in [_canon] + _aliases:
+        _ALIAS_CANON.setdefault(_normh(_a), _canon)
+
+
+def _row_values(ws, r):
+    return next(ws.iter_rows(min_row=r, max_row=r, values_only=True), None) or ()
+
+
+def _map_header_row(row):
+    hidx = {}
+    for i, h in enumerate(row):
+        canon = _ALIAS_CANON.get(_normh(h))
+        if canon and canon not in hidx:
+            hidx[canon] = i
+    return hidx
+
+
+def _find_header(ws, required=("客户名称",)):
+    """在前若干行里找最像表头的一行，返回 (行号, {标准列名: 列下标})。"""
+    best_r, best = 1, _map_header_row(_row_values(ws, 1))
+    for r in range(1, HEADER_SCAN_ROWS + 1):
+        hidx = _map_header_row(_row_values(ws, r))
+        if len(hidx) > len(best):
+            best_r, best = r, hidx
+        if any(k in hidx for k in required) and len(hidx) >= 2:
+            return r, hidx
+    return best_r, best
+
+
 def _headers(ws):
-    first = next(ws.iter_rows(min_row=1, max_row=1, values_only=True), None)
-    if not first:
-        return {}
-    return {str(h).strip(): i for i, h in enumerate(first) if h is not None}
+    """兼容旧调用：返回第 1 行（或自动识别行）的标准列名映射。"""
+    _r, hidx = _find_header(ws)
+    return hidx
+
+
+def _detail_new(ws, head_row, hidx):
+    header_row = _row_values(ws, head_row)
+    cols = []
+    for i, raw in enumerate(header_row):
+        if raw is None:
+            continue
+        cols.append({"col": get_column_letter(i + 1), "header": str(raw).strip(),
+                     "mapped": _ALIAS_CANON.get(_normh(raw))})
+    colmap = {}
+    for i, raw in enumerate(header_row):
+        colmap[i] = {"col": get_column_letter(i + 1),
+                     "header": (str(raw).strip() if raw is not None else ""),
+                     "mapped": _ALIAS_CANON.get(_normh(raw)) or "",
+                     "filled": 0, "samples": []}
+    return {
+        "sheet": ws.title, "header_row": head_row, "header": cols,
+        "rows": 0, "importable": 0, "skipped_missing_name": 0, "skipped_missing_content": 0,
+        "name_filled": 0, "samples": [],
+        "name_column": get_column_letter(hidx["客户名称"] + 1) if "客户名称" in hidx else None,
+        "missing_required": [] if "客户名称" in hidx else ["客户名称"],
+        "hint": "", "_colmap": colmap,
+    }
+
+
+def _detail_hint(d):
+    if d["rows"] and d["skipped_missing_name"] >= d["rows"]:
+        return ("「客户名称」列（%s 列）全部为空：数据很可能整体错列（粘贴时没有从「客户名称」列开始），"
+                "这些行已全部跳过，请检查列位置。" % (d["name_column"] or "?"))
+    if d["rows"] and d["skipped_missing_name"] > d["rows"] * 0.5:
+        return "超过一半的数据行「客户名称」为空，已被跳过；请确认粘贴的数据是否与模板列对齐。"
+    if d["missing_required"]:
+        return "未识别到「客户名称」列，请使用模板表头或手动核对列名。"
+    return ""
+
+
+def _brief_row(row, hidx, limit=6):
+    out = {}
+    for canon, i in hidx.items():
+        v = _cell(row, hidx, canon)
+        if v:
+            out[canon] = v[:24]
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _detail_feed(d, row, row_no):
+    hidx = d.get("_hidx", {})
+    d["rows"] += 1
+    colmap = d.setdefault("_colmap", {})
+    for i, v in enumerate(row):
+        if i not in colmap:
+            colmap[i] = {"col": get_column_letter(i + 1), "header": "", "mapped": "",
+                         "filled": 0, "samples": []}
+        if v is None or (isinstance(v, str) and not v.strip()):
+            continue
+        cm = colmap[i]
+        cm["filled"] += 1
+        if len(cm["samples"]) < 3:
+            cm["samples"].append(str(v).strip()[:24])
+    explicit = _cell(row, hidx, "客户ID")
+    name = _cell(row, hidx, "客户名称")
+    if name:
+        d["name_filled"] += 1
+    if not name and not explicit:
+        d["skipped_missing_name"] += 1
+        if len(d["samples"]) < 10:
+            d["samples"].append({"row": row_no, "missing": ["客户名称"], "values": _brief_row(row, hidx)})
+        return
+    d["importable"] += 1
+    if not (_cell(row, hidx, "沟通内容") or "").strip():
+        d["skipped_missing_content"] += 1
+
+
+def _finalize_detail(d):
+    colmap = d.pop("_colmap", {})
+    d["columns"] = [colmap[i] for i in sorted(colmap)]
+    low = (not d.get("name_column")) or (d["rows"] and d["name_filled"] < d["rows"] * 0.5)
+    cands = []
+    if low:
+        for c in d["columns"]:
+            if not c["filled"] or c["col"] == d.get("name_column"):
+                continue
+            score = sum(1 for x in c["samples"] if _looks_like_name(x))
+            uniq = len(set(c["samples"]))
+            if score:
+                cands.append(dict(c, score=score, uniq=uniq))
+        cands.sort(key=lambda c: (-(c["score"] * 2 + c["uniq"]), -c["filled"]))
+    d["name_candidates"] = cands[:6]
+    return d
+
+
+def _looks_like_name(v):
+    v = str(v or "").strip()
+    if len(v) < 2 or len(v) > 40:
+        return False
+    if re.match(r"^[0-9.:\-/年月日\s]+$", v):
+        return False
+    if digits(v) and len(digits(v)) >= 7:
+        return False
+    return True
+
+
+def analyze_file(content: bytes, mode: str = "wide", name_col: str = "") -> dict:
+    """只解析不写库：返回表头识别结果、可导入/跳过行数及原因，供前端导入前预览。"""
+    wb = load_workbook(io.BytesIO(content), data_only=True, read_only=True)
+    try:
+        names = [ws.title for ws in wb.worksheets]
+        if mode == "wide":
+            sh = _sheet(wb, ["宽表", "沟通"]) or wb.worksheets[0]
+            head_row, hidx = _find_header(sh)
+            _ni = _col_index(name_col)
+            if _ni is not None:
+                hidx["客户名称"] = _ni
+            d = _detail_new(sh, head_row, hidx)
+            d["_hidx"] = hidx
+            for row_no, row in enumerate(sh.iter_rows(min_row=head_row + 1, values_only=True), start=head_row + 1):
+                if not row or not any(row):
+                    continue
+                _detail_feed(d, row, row_no)
+            d.pop("_hidx", None)
+            d["hint"] = _detail_hint(d)
+            d["mode"] = "wide"
+            d["sheet_names"] = names
+            return _finalize_detail(d)
+        # 两 Sheet：客户主表 + 沟通表
+        csh = _sheet(wb, ["客户主表", "客户", "名单"], exclude=["沟通"])
+        msh = _sheet(wb, ["沟通", "记录"], exclude=[])
+        if csh is None:
+            wsh = _sheet(wb, ["宽表", "沟通"])
+            if wsh is not None:
+                # 与 import_file 行为一致：没有客户主表时按单表宽表解析
+                head_row, hidx = _find_header(wsh)
+                _ni = _col_index(name_col)
+                if _ni is not None:
+                    hidx["客户名称"] = _ni
+                d = _detail_new(wsh, head_row, hidx)
+                d["_hidx"] = hidx
+                for row_no, row in enumerate(wsh.iter_rows(min_row=head_row + 1, values_only=True), start=head_row + 1):
+                    if not row or not any(row):
+                        continue
+                    _detail_feed(d, row, row_no)
+                d.pop("_hidx", None)
+                d["hint"] = _detail_hint(d)
+                d["mode"] = "wide" if mode == "wide" else "two_sheet"
+                d["mode_suggest"] = "wide"
+                d["note"] = "未找到「客户主表」，已按单表宽表解析（导入时会自动按宽表处理）。"
+                d["sheet_names"] = names
+                return _finalize_detail(d)
+            d = _detail_new(wb.worksheets[0], 1, {})
+            d["hint"] = "未找到「客户主表」工作表，请按两 Sheet 模板整理，或改用单表宽表模板导入。"
+            d["mode"] = "two_sheet"
+            d["sheet_names"] = names
+            return _finalize_detail(d)
+        head_row, hidx = _find_header(csh)
+        _ni = _col_index(name_col)
+        if _ni is not None:
+            hidx["客户名称"] = _ni
+        d = _detail_new(csh, head_row, hidx)
+        d["_hidx"] = hidx
+        for row_no, row in enumerate(csh.iter_rows(min_row=head_row + 1, values_only=True), start=head_row + 1):
+            if not row or not any(row):
+                continue
+            _detail_feed(d, row, row_no)
+        d.pop("_hidx", None)
+        d["hint"] = _detail_hint(d)
+        if msh is not None:
+            mrow, mhidx = _find_header(msh, required=("客户ID",))
+            d["comm_sheet"] = msh.title
+            d["comm_rows"] = sum(1 for row in msh.iter_rows(min_row=mrow + 1, values_only=True) if row and any(row))
+        d["mode"] = "two_sheet"
+        d["sheet_names"] = names
+        return _finalize_detail(d)
+    finally:
+        wb.close()
 
 
 def _cell(row, hidx, name):
@@ -165,7 +408,21 @@ def _autosize(ws):
 
 
 # ---------------- 导入 ----------------
-def import_file(user, filename: str, content: bytes, mode: str = "two_sheet") -> dict:
+def _col_index(letter: str):
+    """把列字母（A/B/C…）或 1 开始序号转成 0 开始的下标。"""
+    letter = (letter or "").strip()
+    if not letter:
+        return None
+    if letter.isdigit():
+        return int(letter) - 1
+    try:
+        from openpyxl.utils import column_index_from_string
+        return column_index_from_string(letter.upper()) - 1
+    except Exception:
+        return None
+
+
+def import_file(user, filename: str, content: bytes, mode: str = "two_sheet", name_col: str = "") -> dict:
     from app.database import db
     wb = load_workbook(io.BytesIO(content), data_only=True, read_only=True)
     result = {"inserted": 0, "updated": 0, "skipped": 0, "communications": 0, "errors": []}
@@ -311,24 +568,41 @@ def import_file(user, filename: str, content: bytes, mode: str = "two_sheet") ->
 
         if mode == "wide":
             sh = _sheet(wb, ["宽表", "沟通"]) or wb.worksheets[0]
-            hidx = _headers(sh)
+            head_row, hidx = _find_header(sh)
+            _ni = _col_index(name_col)
+            if _ni is not None:
+                hidx["客户名称"] = _ni
+            detail = _detail_new(sh, head_row, hidx)
             total = 0
-            for row in sh.iter_rows(min_row=2, values_only=True):
+            for row_no, row in enumerate(sh.iter_rows(min_row=head_row + 1, values_only=True), start=head_row + 1):
                 if not row or not any(row):
                     continue
                 total += 1
+                detail["rows"] += 1
                 explicit = _cell(row, hidx, "客户ID")
                 name = _cell(row, hidx, "客户名称")
+                if name:
+                    detail["name_filled"] += 1
                 if not name and not explicit:
-                    result["skipped"] += 1; continue
+                    result["skipped"] += 1
+                    detail["skipped_missing_name"] += 1
+                    if len(detail["samples"]) < 10:
+                        detail["samples"].append({"row": row_no, "missing": ["客户名称"],
+                                                  "values": _brief_row(row, hidx)})
+                    continue
+                cm = cm_from(row, hidx)
+                if not (cm.get("content") or "").strip():
+                    detail["skipped_missing_content"] += 1
                 try:
                     cd = cd_from(row, hidx)
                     if not cd["customer_name"]:
                         cd["customer_name"] = "(未命名客户 %s)" % explicit
                     cid, _ = get_or_create(cd, allow_dedup=not bool(explicit))
-                    add_comm(cid, cd, cm_from(row, hidx))
+                    add_comm(cid, cd, cm)
                 except Exception as ex:
                     result["skipped"] += 1; result["errors"].append(str(ex)[:120])
+            detail["hint"] = _detail_hint(detail)
+            result["detail"] = detail
             conn.execute("UPDATE import_batches SET total_rows=? WHERE batch_id=?", (total, batch_id))
         else:
             csh = _sheet(wb, ["客户主表", "客户", "名单"], exclude=["沟通"])
@@ -336,17 +610,34 @@ def import_file(user, filename: str, content: bytes, mode: str = "two_sheet") ->
             if csh is None:
                 # 单表回退为宽表
                 return import_file(user, filename, content, "wide")
-            chidx = _headers(csh); mhidx = _headers(msh) if msh is not None else {}
+            chrow, chidx = _find_header(csh)
+            _ni = _col_index(name_col)
+            if _ni is not None:
+                chidx["客户名称"] = _ni
+            detail = _detail_new(csh, chrow, chidx)
+            if msh is not None:
+                mrow, mhidx = _find_header(msh, required=("客户ID",))
+                detail["comm_sheet"] = msh.title
+            else:
+                mhidx = {}
             old_to_new = {}
             total = 0
-            for row in csh.iter_rows(min_row=2, values_only=True):
+            for row_no, row in enumerate(csh.iter_rows(min_row=chrow + 1, values_only=True), start=chrow + 1):
                 if not row or not any(row):
                     continue
                 total += 1
+                detail["rows"] += 1
                 old = _cell(row, chidx, "客户ID")
                 name = _cell(row, chidx, "客户名称")
+                if name:
+                    detail["name_filled"] += 1
                 if not name and not old:
-                    result["skipped"] += 1; continue
+                    result["skipped"] += 1
+                    detail["skipped_missing_name"] += 1
+                    if len(detail["samples"]) < 10:
+                        detail["samples"].append({"row": row_no, "missing": ["客户名称"],
+                                                  "values": _brief_row(row, chidx)})
+                    continue
                 try:
                     cd = cd_from(row, chidx)
                     if not cd["customer_name"]:
@@ -356,8 +647,10 @@ def import_file(user, filename: str, content: bytes, mode: str = "two_sheet") ->
                         old_to_new[old] = cid
                 except Exception as ex:
                     result["skipped"] += 1; result["errors"].append(str(ex)[:120])
+            detail["hint"] = _detail_hint(detail)
+            result["detail"] = detail
             if msh is not None:
-                for row in msh.iter_rows(min_row=2, values_only=True):
+                for row in msh.iter_rows(min_row=mrow + 1, values_only=True):
                     if not row or not any(row):
                         continue
                     old = _cell(row, mhidx, "客户ID")
@@ -372,11 +665,15 @@ def import_file(user, filename: str, content: bytes, mode: str = "two_sheet") ->
                         result["skipped"] += 1; result["errors"].append(str(ex)[:120])
             conn.execute("UPDATE import_batches SET total_rows=? WHERE batch_id=?", (total, batch_id))
 
+        _d = result.get("detail") or {}
+        _note = f"沟通记录 {result['communications']} 条"
+        if _d.get("skipped_missing_name"):
+            _note += f"; 跳过 {_d['skipped_missing_name']} 行（缺客户名称" + (f"，{_d['name_column']} 列为空" if _d.get("name_column") else "") + "）"
+        if result["errors"]:
+            _note += "; 错误:" + "|".join(result["errors"][:5])
         conn.execute(
             "UPDATE import_batches SET inserted=?,updated=?,skipped=?,note=? WHERE batch_id=?",
-            (result["inserted"], result["updated"], result["skipped"],
-             f"沟通记录 {result['communications']} 条" + (("; 错误:" + "|".join(result["errors"][:5])) if result["errors"] else ""),
-             batch_id),
+            (result["inserted"], result["updated"], result["skipped"], _note, batch_id),
         )
         # 重算相关客户统计
         for cid in conn.execute("SELECT DISTINCT customer_id FROM communications").fetchall():

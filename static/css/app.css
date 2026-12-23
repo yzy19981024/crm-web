@@ -400,3 +400,18 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}
 .side-stats .ss-dot{width:6px;height:6px;border-radius:50%;flex:0 0 6px}
 .side-stats .ss-l{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .side-stats b{color:#fff;font-size:14px}
+
+
+/* ---- 导入预览 / 导入结果明细 ---- */
+.imp-check{margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:#fbfcfe;font-size:13px;line-height:1.6}
+.imp-check.warn{border-color:#fda29b;background:#fffbfa}
+.imp-check.ok{border-color:#a6f4c5;background:#f6fef9}
+.imp-nums{display:flex;flex-wrap:wrap;gap:14px;margin-top:6px;color:#475467}
+.imp-nums b{color:#101828}
+.imp-hint{margin-top:8px;padding:8px 10px;border-radius:8px;background:#fff4ed;border:1px solid #fdd9c4;color:#b93815;font-size:12.5px;line-height:1.6}
+.imp-samples{margin-top:6px;display:flex;flex-direction:column;gap:4px}
+.imp-sample{font-size:12px;color:#475467;background:#f8fafc;border:1px solid #e4e7ec;border-radius:8px;padding:5px 8px;word-break:break-all}
+
+.imp-map{margin-top:10px;padding:10px 12px;border:1px dashed #c7d2fe;border-radius:10px;background:#f5f8ff}
+.imp-map>label{font-size:12.5px;color:#3538cd;font-weight:600;margin-right:8px}
+.imp-map select{border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:12.5px;max-width:100%}

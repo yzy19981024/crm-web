@@ -23,8 +23,26 @@ def template(mode: str = "two_sheet", user=Depends(get_current_user)):
                     headers={"Content-Disposition": "attachment; filename*=UTF-8''" + quote(name)})
 
 
+@router.post("/import/preview")
+async def import_preview(file: UploadFile = File(...), mode: str = Form("two_sheet"),
+                         name_col: str = Form(""), user=Depends(get_current_user)):
+    """只解析不写库：导入前预览（表头识别、可导入行数、被跳过的行与原因）。"""
+    content = await file.read()
+    if len(content) > MAX_UPLOAD_MB * 1024 * 1024:
+        raise HTTPException(status_code=400, detail=f"文件超过 {MAX_UPLOAD_MB}MB")
+    if not content:
+        raise HTTPException(status_code=400, detail="空文件")
+    try:
+        result = excel_service.analyze_file(content, mode, name_col=name_col)
+    except Exception as ex:  # 损坏的 xlsx / 非 Excel 文件
+        raise HTTPException(status_code=400, detail="文件解析失败：" + str(ex)[:120])
+    result["filename"] = file.filename or "导入.xlsx"
+    return result
+
+
 @router.post("/import")
-async def import_excel(file: UploadFile = File(...), mode: str = Form("two_sheet"), user=Depends(get_current_user)):
+async def import_excel(file: UploadFile = File(...), mode: str = Form("two_sheet"),
+                      name_col: str = Form(""), user=Depends(get_current_user)):
     content = await file.read()
     if len(content) > MAX_UPLOAD_MB * 1024 * 1024:
         raise HTTPException(status_code=400, detail=f"文件超过 {MAX_UPLOAD_MB}MB")
@@ -35,7 +53,7 @@ async def import_excel(file: UploadFile = File(...), mode: str = Form("two_sheet
         dup = conn.execute(
             "SELECT batch_id FROM import_batches WHERE file_hash=? AND uploaded_by=? AND status='success'",
             (file_hash, user["user_id"])).fetchone()
-    result = excel_service.import_file(user, file.filename or "导入.xlsx", content, mode)
+    result = excel_service.import_file(user, file.filename or "导入.xlsx", content, mode, name_col=name_col)
     with db() as conn:
         conn.execute("UPDATE import_batches SET file_hash=? WHERE batch_id=?", (file_hash, result.get("batch_id")))
         log_action(conn, user["user_id"], "导入Excel", "import_batches", result.get("batch_id"),
