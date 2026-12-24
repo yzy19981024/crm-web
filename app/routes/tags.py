@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.database import db, log_action
 from app.deps import get_current_user, require_admin
-from app.routes._util import get_owned_customer
+from app.routes._util import get_owned_customer, view_user
 
 router = APIRouter(prefix="/api", tags=["tags"])
 
