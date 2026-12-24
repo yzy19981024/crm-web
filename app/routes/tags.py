@@ -15,13 +15,11 @@ def tags_of(conn, customer_id):
 
 
 @router.get("/tags")
-def list_tags(user=Depends(get_current_user)):
-    """标签定义是全局共享的；「使用次数」只统计当前账号可见的客户。"""
-    if user.get("role") == "admin":
-        sw, sa = "", []
-    else:
-        sw, sa = " AND c.owner_user_id = ? ", [user["user_id"]]
+def list_tags(owner: str = "", user=Depends(get_current_user)):
+    """标签定义是全局共享的；「使用次数」只统计当前数据范围内可见的客户。"""
     with db() as conn:
+        su = view_user(conn, user, owner)
+        sw, sa = " AND c.owner_user_id = ? ", [su["user_id"]]
         items = [dict(r) for r in conn.execute(
             f"""SELECT t.tag_id,t.name,t.sort_order,
                        (SELECT COUNT(*) FROM customer_tags ct JOIN customers c ON c.customer_id=ct.customer_id

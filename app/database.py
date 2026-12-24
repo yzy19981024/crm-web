@@ -45,6 +45,16 @@ def init_db():
         if conn.execute("SELECT COUNT(*) FROM tags").fetchone()[0] == 0:
             for i, nm in enumerate(DEFAULT_TAGS, start=1):
                 conn.execute("INSERT OR IGNORE INTO tags(name,sort_order) VALUES(?,?)", (nm, i))
+        # 分级变更流水一次性回填：历史数据只有 customers.grade_updated_at，没有旧值记录，
+        # 这里按「默认 C 级 → 当前分级」补一条流水，让报表当日/当月「+n」能看到最近的变化。
+        if not conn.execute("SELECT 1 FROM app_settings WHERE setting_key='grade_changes_backfilled'").fetchone():
+            conn.execute(
+                """INSERT INTO grade_changes(customer_id,old_grade,new_grade,changed_by,source,changed_at)
+                   SELECT c.customer_id,'C',c.grade,c.owner_user_id,'历史回填',c.grade_updated_at
+                   FROM customers c WHERE c.status='active' AND c.grade_updated_at IS NOT NULL AND c.grade<>'C'
+                     AND NOT EXISTS(SELECT 1 FROM grade_changes g WHERE g.customer_id=c.customer_id)""")
+            conn.execute(
+                "INSERT OR REPLACE INTO app_settings(setting_key,setting_value) VALUES('grade_changes_backfilled','1')")
 
 
 def rows(cur):

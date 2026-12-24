@@ -415,3 +415,55 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}
 .imp-map{margin-top:10px;padding:10px 12px;border:1px dashed #c7d2fe;border-radius:10px;background:#f5f8ff}
 .imp-map>label{font-size:12.5px;color:#3538cd;font-weight:600;margin-right:8px}
 .imp-map select{border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:12.5px;max-width:100%}
+
+/* ---------- 数据范围（管理员切换查看） ---------- */
+.scope-switch{display:flex;align-items:center;gap:7px;background:#fff;border:1px solid var(--line);border-radius:9px;padding:0 10px;height:34px;color:#54627a}
+.scope-switch select{border:0;background:transparent;font-size:12px;color:#28374a;outline:0;max-width:190px;cursor:pointer}
+.scope-banner{display:flex;align-items:center;gap:10px;padding:10px 14px;margin-bottom:12px;border-radius:10px;
+  background:#fff8e8;border:1px solid #f7dfae;color:#8a5a00;font-size:12px}
+.scope-banner .sb-txt{flex:1;min-width:0}
+.scope-banner .sub{color:#a3803f;font-size:11px;margin-top:2px}
+.scope-banner svg{flex:0 0 18px}
+
+/* ---------- 表格序号列 ---------- */
+.table th.idx,.table td.idx{width:56px;text-align:center;color:#8a94a6;font-size:11.5px;padding-left:8px;padding-right:8px}
+.table td.idx{font-variant-numeric:tabular-nums}
+.table td.idx input[type=checkbox]{width:14px;height:14px;accent-color:#2463eb;cursor:pointer}
+
+/* ---------- 待办 ---------- */
+.td-toolbar{padding:12px 14px!important}
+.td-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.td-search{flex:1;min-width:260px;max-width:520px}
+.td-filters{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}
+.td-filters .flabel{font-size:11.5px;color:#8a94a6}
+.td-bulk{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;margin-bottom:10px;border-radius:10px;
+  background:#eef4ff;border:1px solid #cfdcfb}
+.td-bulk .tbulk-n{font-size:12px;color:#28374a}
+.td-status{border:1px solid var(--line);border-radius:7px;font-size:11.5px;padding:4px 6px;background:#fff;cursor:pointer;outline:0}
+.td-status.wait{background:#fff8e8;border-color:#f7dfae;color:#a86b00}
+.td-status.doing{background:#eef4ff;border-color:#cfdcfb;color:#2463eb}
+.td-status.done{background:#eafaf3;border-color:#c4ecd9;color:#0f9e63}
+.table td.td-text{max-width:420px;white-space:normal;line-height:1.5;font-size:12px}
+.ovd{color:#e5484d;font-weight:600}
+.td-row.done-row td.td-text{color:#8a94a6}
+.td-cust-pick{position:relative}
+.td-cust-list{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:40;background:#fff;border:1px solid var(--line);
+  border-radius:9px;box-shadow:0 12px 30px rgba(20,40,80,.14);max-height:240px;overflow:auto}
+.td-opt{display:flex;align-items:center;gap:8px;padding:8px 11px;cursor:pointer;border-bottom:1px solid #f2f5fa;font-size:12px}
+.td-opt:last-child{border-bottom:0}
+.td-opt:hover{background:#f5f8ff}
+.td-opt.empty{color:#8a94a6;cursor:default}
+.td-opt.empty:hover{background:#fff}
+.req{color:#e5484d}
+
+/* ---------- 统计报表：分级百分比与升降 ---------- */
+.legend.legend-g .row{gap:7px;flex-wrap:wrap}
+.legend.legend-g .row b{margin-left:auto;font-size:12.5px}
+.gpct{font-size:10.5px;color:#8a94a6;min-width:34px;text-align:right}
+.gds{display:flex;gap:4px;flex:0 0 100%;justify-content:flex-end;margin-top:1px}
+.gdelta{font-size:10.5px;font-weight:600;padding:1px 5px;border-radius:5px;background:#f4f6fa;color:#8a94a6}
+.gdelta.up{color:#e5484d;background:#fdecec}
+.gdelta.down{color:#0f9e63;background:#eafaf3}
+.donut-svg{flex:0 0 160px;display:block}
+
+.nav-badge.hidden{display:none}

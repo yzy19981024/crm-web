@@ -8,7 +8,7 @@ from openpyxl import Workbook
 
 from app.database import db
 from app.deps import get_current_user
-from app.routes._util import get_owned_customer
+from app.routes._util import get_owned_customer, view_user
 from app.services.customer_service import query_customers
 from app.services.excel_service import _autosize, _write_header
 
@@ -41,9 +41,10 @@ def _daily_export_name(label: str) -> str:
 
 
 @router.get("/customers/{cid}/communications/export")
-def export_customer_comms(cid: str, user=Depends(get_current_user)):
+def export_customer_comms(cid: str, owner: str = "", user=Depends(get_current_user)):
     with db() as conn:
-        cust = get_owned_customer(conn, user, cid)
+        su = view_user(conn, user, owner)
+        cust = get_owned_customer(conn, su, cid)
         comms = [dict(r) for r in conn.execute(
             "SELECT * FROM communications WHERE customer_id=? ORDER BY round_number", (cid,)).fetchall()]
         atts = [dict(r) for r in conn.execute(
@@ -67,12 +68,14 @@ def export_customer_comms(cid: str, user=Depends(get_current_user)):
 @router.get("/export-communications")
 def export_communications(scope: str = "all", keyword: str = "", province: str = "", city: str = "",
                           source: str = "", grades: str = "", date_from: str = "", date_to: str = "",
-                          comm_min: str = "", comm_max: str = "", user=Depends(get_current_user)):
+                          comm_min: str = "", comm_max: str = "", owner: str = "",
+                          user=Depends(get_current_user)):
     filters = dict(keyword=keyword, province=province, city=city, source=source, grades=grades,
                    date_from=date_from, date_to=date_to, comm_min=comm_min, comm_max=comm_max,
                    page=1, size=100000)
     with db() as conn:
-        cust_rows, _ = query_customers(conn, user, filters)
+        su = view_user(conn, user, owner)
+        cust_rows, _ = query_customers(conn, su, filters)
         ids = [r["customer_id"] for r in cust_rows]
         cust_map = {r["customer_id"]: r for r in cust_rows}
         comms = []
@@ -106,7 +109,7 @@ def export_standard(scope: str = "all", keyword: str = "", province: str = "", c
                     source: str = "", data_source: str = "", grades: str = "", date_from: str = "",
                     date_to: str = "", comm_min: str = "", comm_max: str = "",
                     contacted_on: str = "", contacted_month: str = "",
-                    user=Depends(get_current_user)):
+                    owner: str = "", user=Depends(get_current_user)):
     """标准导出：按客户合并沟通记录。
 
     列：客户名称、客户单位、联系电话、省份、城市、地址、客户分级、标签、
@@ -125,7 +128,8 @@ def export_standard(scope: str = "all", keyword: str = "", province: str = "", c
     if contacted_month:
         filters["contacted_month"] = contacted_month
     with db() as conn:
-        cust_rows, _ = query_customers(conn, user, filters)
+        su = view_user(conn, user, owner)
+        cust_rows, _ = query_customers(conn, su, filters)
         ids = [r["customer_id"] for r in cust_rows]
         comms = {}
         if ids:

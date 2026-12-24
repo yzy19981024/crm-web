@@ -9,6 +9,7 @@ from fastapi.responses import Response
 from app.config import MAX_UPLOAD_MB
 from app.database import db, log_action
 from app.deps import get_current_user
+from app.routes._util import view_user
 from app.security import verify_password
 from app.services import backup_service, excel_service
 from app.services.recommend_service import compute
@@ -72,14 +73,12 @@ async def import_excel(file: UploadFile = File(...), mode: str = Form("two_sheet
 
 
 @router.get("/batches")
-def list_batches(user=Depends(get_current_user)):
+def list_batches(owner: str = "", user=Depends(get_current_user)):
     with db() as conn:
-        if user.get("role") == "admin":
-            rows = [dict(r) for r in conn.execute(
-                "SELECT b.*,u.display_name owner_name FROM import_batches b LEFT JOIN users u ON u.user_id=b.uploaded_by ORDER BY b.batch_id DESC").fetchall()]
-        else:
-            rows = [dict(r) for r in conn.execute(
-                "SELECT b.*,u.display_name owner_name FROM import_batches b LEFT JOIN users u ON u.user_id=b.uploaded_by WHERE b.uploaded_by=? ORDER BY b.batch_id DESC", (user["user_id"],)).fetchall()]
+        su = view_user(conn, user, owner)
+        rows = [dict(r) for r in conn.execute(
+            "SELECT b.*,u.display_name owner_name FROM import_batches b LEFT JOIN users u ON u.user_id=b.uploaded_by "
+            "WHERE b.uploaded_by=? ORDER BY b.batch_id DESC", (su["user_id"],)).fetchall()]
     return {"items": rows}
 
 
@@ -114,10 +113,12 @@ def delete_batch(batch_id: int, payload: dict | None = Body(default=None), user=
 def export(scope: str = "all", fmt: str = "xlsx", include: str = "customers,communications,wide",
            keyword: str = "", province: str = "", city: str = "", source: str = "", grades: str = "",
            date_from: str = "", date_to: str = "", comm_min: str = "", comm_max: str = "",
-           user=Depends(get_current_user)):
+           owner: str = "", user=Depends(get_current_user)):
     inc = [x for x in include.split(",") if x] or ["customers", "communications", "wide"]
     filters = dict(keyword=keyword, province=province, city=city, source=source, grades=grades,
                    date_from=date_from, date_to=date_to, comm_min=comm_min, comm_max=comm_max)
+    with db() as conn:
+        user = view_user(conn, user, owner)
     if fmt == "csv":
         content = excel_service.export_csv(user, scope, filters)
         return Response(content, media_type="text/csv",
@@ -128,10 +129,12 @@ def export(scope: str = "all", fmt: str = "xlsx", include: str = "customers,comm
 
 
 @router.get("/export-recommend")
-def export_recommend(user=Depends(get_current_user)):
+def export_recommend(owner: str = "", user=Depends(get_current_user)):
     """导出一份可直接用于电联的推荐名单。"""
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
+    with db() as conn:
+        user = view_user(conn, user, owner)
     data, rules, _total = compute(user)
     wb = Workbook()
     ws = wb.active

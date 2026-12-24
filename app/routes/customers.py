@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.database import db, log_action
 from app.deps import get_current_user
-from app.routes._util import can_edit, get_owned_customer
+from app.routes._util import can_edit, get_owned_customer, view_user
 from app.services.customer_service import (
     digits, next_communication_id, next_customer_id, next_round, query_customers, recalc_stats,
 )
@@ -20,29 +20,41 @@ def _clean_grade(g, default="C"):
     return g if g in GRADES else default
 
 
+def _log_grade_change(conn, customer_id, old_grade, new_grade, user_id, source="手动修改"):
+    new_grade = _clean_grade(new_grade)
+    old_grade = _clean_grade(old_grade) if old_grade else None
+    if old_grade == new_grade:
+        return
+    conn.execute(
+        "INSERT INTO grade_changes(customer_id,old_grade,new_grade,changed_by,source) VALUES(?,?,?,?,?)",
+        (customer_id, old_grade, new_grade, user_id, source))
+
+
 @router.get("/customers")
 def list_customers(keyword: str = "", province: str = "", city: str = "", source: str = "",
                    data_source: str = "", grades: str = "", date_from: str = "", date_to: str = "",
                    comm_min: str = "", comm_max: str = "", sort: str = "grade",
-                   page: int = 1, size: int = 20, user=Depends(get_current_user)):
+                   page: int = 1, size: int = 20, owner: str = "", user=Depends(get_current_user)):
     size = min(max(1, size), 200)
     f = dict(keyword=keyword, province=province, city=city, source=source, data_source=data_source, grades=grades,
              date_from=date_from, date_to=date_to, comm_min=comm_min, comm_max=comm_max, sort=sort,
              page=page, size=size)
     with db() as conn:
-        rows, total = query_customers(conn, user, f)
-    return {"items": rows, "total": total, "page": page, "size": size}
+        su = view_user(conn, user, owner)
+        rows, total = query_customers(conn, su, f)
+    return {"items": rows, "total": total, "page": page, "size": size, "scope_user": su.get("display_name") or su.get("username")}
 
 
 @router.get("/customers/meta")
-def customers_meta(user=Depends(get_current_user)):
-    scope = "" if user.get("role") == "admin" else "WHERE c.owner_user_id=?"
-    args = [] if user.get("role") == "admin" else [user["user_id"]]
+def customers_meta(owner: str = "", user=Depends(get_current_user)):
     with db() as conn:
-        provs = [r[0] for r in conn.execute(f"SELECT DISTINCT province FROM customers c {scope} {'AND' if scope else 'WHERE'} province IS NOT NULL AND province<>'' ORDER BY province", args)]
-        cities = [r[0] for r in conn.execute(f"SELECT DISTINCT city FROM customers c {scope} {'AND' if scope else 'WHERE'} city IS NOT NULL AND city<>'' ORDER BY city", args)]
-        sources = [r[0] for r in conn.execute(f"SELECT DISTINCT customer_source_type FROM customers c {scope} {'AND' if scope else 'WHERE'} customer_source_type IS NOT NULL AND customer_source_type<>'' ORDER BY customer_source_type", args)]
-        _raw_ds = [r[0] for r in conn.execute(f"SELECT data_source FROM customers c {scope} {'AND' if scope else 'WHERE'} data_source IS NOT NULL AND data_source<>''", args)]
+        su = view_user(conn, user, owner)
+        scope = "WHERE c.owner_user_id=?"
+        args = [su["user_id"]]
+        provs = [r[0] for r in conn.execute(f"SELECT DISTINCT province FROM customers c {scope} AND province IS NOT NULL AND province<>'' ORDER BY province", args)]
+        cities = [r[0] for r in conn.execute(f"SELECT DISTINCT city FROM customers c {scope} AND city IS NOT NULL AND city<>'' ORDER BY city", args)]
+        sources = [r[0] for r in conn.execute(f"SELECT DISTINCT customer_source_type FROM customers c {scope} AND customer_source_type IS NOT NULL AND customer_source_type<>'' ORDER BY customer_source_type", args)]
+        _raw_ds = [r[0] for r in conn.execute(f"SELECT data_source FROM customers c {scope} AND data_source IS NOT NULL AND data_source<>''", args)]
         _ds = set()
         for _v in _raw_ds:
             for _part in str(_v).split(" / "):
@@ -50,14 +62,15 @@ def customers_meta(user=Depends(get_current_user)):
                 if _p:
                     _ds.add(_p)
         data_sources = sorted(_ds)
-        grades = {r[0]: r[1] for r in conn.execute(f"SELECT grade,COUNT(*) FROM customers c {scope} {'AND' if scope else 'WHERE'} status='active' GROUP BY grade", args)}
+        grades = {r[0]: r[1] for r in conn.execute(f"SELECT grade,COUNT(*) FROM customers c {scope} AND status='active' GROUP BY grade", args)}
     return {"provinces": provs, "cities": cities, "sources": sources, "data_sources": data_sources, "grades": grades}
 
 
 @router.get("/customers/{customer_id}")
-def get_customer(customer_id: str, user=Depends(get_current_user)):
+def get_customer(customer_id: str, owner: str = "", user=Depends(get_current_user)):
     with db() as conn:
-        cust = get_owned_customer(conn, user, customer_id)
+        su = view_user(conn, user, owner)
+        cust = get_owned_customer(conn, su, customer_id)
         comms = [dict(r) for r in conn.execute(
             "SELECT * FROM communications WHERE customer_id=? ORDER BY round_number", (customer_id,)).fetchall()]
         atts = [dict(r) for r in conn.execute(
@@ -112,7 +125,10 @@ def update_customer(customer_id: str, data: dict, user=Depends(get_current_user)
             if key in data:
                 fields.append(f"{key}=?"); vals.append(data[key])
         if "grade" in data:
-            fields.append("grade=?"); vals.append(_clean_grade(data["grade"]))
+            newg = _clean_grade(data["grade"])
+            if newg != _clean_grade(cust.get("grade")):
+                _log_grade_change(conn, customer_id, cust.get("grade"), newg, user["user_id"], "手动修改")
+            fields.append("grade=?"); vals.append(newg)
             fields.append("grade_updated_at=datetime('now','localtime')")
         if "phone_raw" in data:
             fields.append("phone_normalized=?"); vals.append(digits(data["phone_raw"]))
@@ -185,6 +201,8 @@ def add_comm(customer_id: str, data: dict, user=Depends(get_current_user)):
              data.get("next_follow_up_date") or None, user["user_id"]),
         )
         if data.get("grade_after"):
+            oldg = conn.execute("SELECT grade FROM customers WHERE customer_id=?", (customer_id,)).fetchone()
+            _log_grade_change(conn, customer_id, oldg["grade"] if oldg else None, data["grade_after"], user["user_id"], "沟通后修改")
             conn.execute("UPDATE customers SET grade=?,grade_updated_at=datetime('now','localtime') WHERE customer_id=?",
                          (_clean_grade(data["grade_after"]), customer_id))
         recalc_stats(conn, customer_id)
@@ -211,6 +229,9 @@ def update_comm(communication_id: str, data: dict, user=Depends(get_current_user
         if "grade_after" in data:
             fields.append("grade_after=?"); vals.append(data["grade_after"] or None)
             if data["grade_after"]:
+                oldg = conn.execute("SELECT grade FROM customers WHERE customer_id=?", (comm["customer_id"],)).fetchone()
+                _log_grade_change(conn, comm["customer_id"], oldg["grade"] if oldg else None,
+                                  data["grade_after"], user["user_id"], "沟通后修改")
                 conn.execute("UPDATE customers SET grade=?,grade_updated_at=datetime('now','localtime') WHERE customer_id=?",
                              (_clean_grade(data["grade_after"]), comm["customer_id"]))
         if fields:

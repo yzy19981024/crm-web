@@ -209,3 +209,38 @@ CREATE TABLE IF NOT EXISTS export_counters (
     key TEXT PRIMARY KEY,
     seq INTEGER NOT NULL DEFAULT 0
 );
+
+-- ---------- 待办 ----------
+CREATE TABLE IF NOT EXISTS todos (
+    todo_id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    title          TEXT NOT NULL,                     -- 待办事项内容
+    customer_id    TEXT REFERENCES customers(customer_id) ON DELETE SET NULL,
+    customer_name  TEXT,                              -- 快照（客户被删也保留）
+    customer_unit  TEXT,
+    customer_phone TEXT,
+    due_date       TEXT NOT NULL,                     -- 待办时间 YYYY-MM-DD
+    status         TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','doing','done')),
+    priority       INTEGER NOT NULL DEFAULT 0,        -- 0 普通 1 重要 2 紧急
+    remark         TEXT,
+    owner_user_id  INTEGER NOT NULL REFERENCES users(user_id),
+    created_by     INTEGER REFERENCES users(user_id),
+    created_at     TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    updated_at     TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    done_at        TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_todo_owner   ON todos(owner_user_id, due_date);
+CREATE INDEX IF NOT EXISTS idx_todo_status  ON todos(status);
+CREATE INDEX IF NOT EXISTS idx_todo_cust    ON todos(customer_id);
+
+-- ---------- 客户分级变更流水（统计报表当日/当月分级变化） ----------
+CREATE TABLE IF NOT EXISTS grade_changes (
+    change_id   INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer_id TEXT NOT NULL,
+    old_grade   TEXT,
+    new_grade   TEXT,
+    changed_by  INTEGER REFERENCES users(user_id),
+    source      TEXT,
+    changed_at  TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_gradechg_cust ON grade_changes(customer_id);
+CREATE INDEX IF NOT EXISTS idx_gradechg_time ON grade_changes(changed_at);

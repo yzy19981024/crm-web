@@ -15,13 +15,16 @@
     currentId: null,
     adminTab: 'users',
     recRules: null,
-    recList: []
+    recList: [],
+    owner: '',
+    todos: { scope: 'all', status: '', q: '', sel: {} }
   };
 
   var TITLES = {
     dashboard: ['工作台', '客户电联辅助系统 · 数据总览'],
     customers: ['客户管理', '客户信息展示 · 筛选 · 搜索 · 增删改查'],
     recommend: ['每日推荐', '今日应联系客户 · 智能推荐 · 规则可配置'],
+    todos: ['待办', '待办事项管理 · 关联客户 · 筛选 · 多选导出'],
     reports: ['统计报表', '多维度客户与沟通数据分析'],
     today: ['今日联系客户', '今日已联系的客户清单 · 标准表格下载'],
     import: ['导入 / 导出', '新客户导入 · 模板下载 · 数据库导出 · 批次管理'],
@@ -138,9 +141,21 @@
     setTimeout(function () { el.remove(); }, 3200);
   }
 
+  function isScoped() { return !!(state.owner && USER.role === 'admin'); }
+  function withOwner(url) {
+    if (!isScoped()) return url;
+    var sep = url.indexOf('?') >= 0 ? '&' : '?';
+    return url + sep + 'owner=' + encodeURIComponent(state.owner);
+  }
   async function api(url, opts) {
     opts = opts || {};
     var method = String((opts.method || 'GET')).toUpperCase();
+    if (url.indexOf('/api/') === 0) {
+      if (method === 'GET') url = withOwner(url);
+      else if (isScoped() && url.indexOf('/api/version') < 0) {
+        throw new Error('当前是「查看其他账号」的只读视图，请先切回我的数据再操作');
+      }
+    }
     var r = await fetch(url, opts);
     if (r.status === 401) { location.href = '/login'; throw new Error('未登录'); }
     var d = null;
@@ -161,6 +176,46 @@
   }
   function openModal(html) { $('#modalRoot').innerHTML = '<div class="overlay" onclick="if(event.target===this)App.closeModal()"><div class="modal">' + html + '</div></div>'; if (window.killAutocomplete) window.killAutocomplete($('#modalRoot')); }
   function closeModal() { $('#modalRoot').innerHTML = ''; }
+
+  /* ---------------- 管理员：数据范围切换 ---------------- */
+  async function loadOwnerSwitch() {
+    var wrap = $('#scopeSwitchWrap');
+    if (!wrap) return;
+    if (USER.role !== 'admin') { wrap.classList.add('hidden'); return; }
+    try {
+      var d = await api('/api/admin/users');
+      var items = (d.items || []).filter(function (u) { return String(u.user_id) !== String(USER.user_id) && u.status !== 'disabled'; });
+      var opts = '<option value="">我的数据</option>' + items.map(function (u) {
+        return '<option value="' + u.user_id + '">' + esc(u.display_name || u.username) + '（' + esc(u.username) + '）</option>';
+      }).join('');
+      var sel = $('#ownerSwitch');
+      sel.innerHTML = opts;
+      sel.value = isScoped() ? String(state.owner) : '';
+      wrap.classList.remove('hidden');
+    } catch (e) { wrap.classList.add('hidden'); }
+  }
+  function renderScopeBanner() {
+    var b = $('#scopeBanner'); if (!b) return;
+    var wrap = $('#scopeSwitchWrap'); if (wrap && USER.role === 'admin') wrap.classList.remove('hidden');
+    if (!isScoped()) { b.classList.add('hidden'); b.innerHTML = ''; return; }
+    var sel = $('#ownerSwitch');
+    var name = sel && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : String(state.owner);
+    b.className = 'scope-banner';
+    b.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>' +
+      '<div class="sb-txt"><b>正在查看其他账号的数据（只读）</b><div class="sub">数据范围：' + esc(name) + ' · 只展示该账号名下客户，不能修改 / 删除 / 新增</div></div>' +
+      '<button class="btn ghost sm" onclick="App.switchOwner(\'\')">切回我的数据</button>';
+  }
+  function switchOwner(v) {
+    state.owner = v || '';
+    var sel = $('#ownerSwitch'); if (sel) sel.value = state.owner;
+    renderScopeBanner();
+    $$('.view').forEach(function (x) { x.innerHTML = ''; });
+    var cur = state.currentView;
+    if (!cur || cur === 'detail') cur = 'customers';
+    nav(cur);
+    loadSideStats();
+    toast(state.owner ? '已切换为只读查看其他账号' : '已切回我的数据', state.owner ? 'warn' : 'ok');
+  }
 
   /* ---------------- 导航 ---------------- */
   var TABS = [];
@@ -183,9 +238,11 @@
     var el = $('#view-' + view); if (el) el.classList.remove('hidden');
     var t = TITLES[view] || ['', '']; $('#pageTitle').textContent = t[0]; $('#pageSub').textContent = t[1];
     if (window.innerWidth <= 1024) $('#sidebar').classList.remove('open');
+    renderScopeBanner();
     if (view === 'dashboard') renderDashboard();
     else if (view === 'customers') renderCustomers();
     else if (view === 'recommend') renderRecommend();
+    else if (view === 'todos') renderTodos();
     else if (view === 'reports') renderReports();
     else if (view === 'today') renderToday();
     else if (view === 'import') renderImport();
@@ -264,6 +321,8 @@
       else if (v === 'dashboard') { if (!$('#view-dashboard').classList.contains('hidden')) await renderDashboard(true); }
       else if (v === 'reports') { if (!$('#view-reports').classList.contains('hidden')) await renderReports(true); }
       else if (v === 'today') { if (!$('#view-today').classList.contains('hidden')) await renderToday(true); }
+      else if (v === 'todos') { if (!$('#view-todos').classList.contains('hidden')) await renderTodos(true); }
+      loadTodoBadge();
     } catch (e) {}
     finally { _refreshing = false; _dirty = false; }
     window.scrollTo(0, y);
@@ -297,6 +356,16 @@
     if (_refreshing) return;
     var same = await syncVersion(false);
     if (!same || _dirty) await refreshAll({ background: true });
+  }
+
+  async function loadTodoBadge() {
+    var b = $('#todoBadge'); if (!b) return;
+    try {
+      var d = await api('/api/todos?scope=day&size=1');
+      var n = d.today_count || 0;
+      b.textContent = n > 99 ? '99+' : n;
+      b.classList.toggle('hidden', n === 0);
+    } catch (e) { b.classList.add('hidden'); }
   }
 
   async function loadSideStats() {
@@ -353,13 +422,32 @@
       '</div>' +
       '<div class="card" style="margin-top:14px"><div class="card-h"><b>今日推荐 TOP 5</b><span class="sub">规则：距最后沟通 ≥ ' + (d.rules.last_contact_days) + ' 天 · ' + (d.rules.include_grades || []).join('/') + ' 级 · 每日上限 ' + d.rules.daily_limit + '</span><button class="link" onclick="App.nav(\'recommend\')">查看全部 →</button></div>' +
         '<div class="card-b" style="padding:0"><div class="table-wrap"><table class="table"><thead><tr><th>客户名称</th><th>省市</th><th>分级</th><th>最近沟通</th><th>距今天数</th></tr></thead><tbody>' + recRows + '</tbody></table></div></div></div>', silent);
-    $('#recBadge').textContent = d.recommend_count;
+    var _rb = $('#recBadge');
+    if (_rb) { var _rn = d.recommend_count || 0; _rb.textContent = _rn > 99 ? '99+' : _rn; _rb.classList.toggle('hidden', _rn === 0); }
   }
   function kpi(bg, color, icon, val, label, delta, dcolor) {
     return '<div class="kpi"><div class="ico" style="background:' + bg + ';color:' + color + '">' + iconSvg(icon) + '</div>' +
       '<div><div class="v">' + esc(val) + '</div><div class="l">' + label + '</div><div class="d" style="color:' + dcolor + '">' + delta + '</div></div></div>';
   }
   function legendRow(c, label, n) { return '<div class="row"><span class="sw" style="background:' + c + '"></span>' + label + '<b>' + n + '</b></div>'; }
+  function svgDonut(parts, total, centerLabel) {
+    var C = 2 * Math.PI * 62, acc = 0;
+    var arcs = parts.map(function (p2) {
+      var len = total ? (p2.v / total) * C : 0;
+      var dash = len + ' ' + (C - len);
+      var off = -acc; acc += len;
+      if (!p2.v) return '';
+      return '<circle cx="80" cy="80" r="62" fill="none" stroke="' + p2.c + '" stroke-width="24" stroke-dasharray="' + dash + '" stroke-dashoffset="' + off + '"/>';
+    }).join('');
+    var labels = parts.filter(function (p2) { return p2.v > 0 && total > 0; }).map(function (p2) {
+      var pct = p2.v / total * 100;
+      return '<text x="' + p2.lx.toFixed(1) + '" y="' + p2.ly.toFixed(1) + '" text-anchor="middle" dominant-baseline="central" font-size="11" font-weight="700" fill="#fff">' + (pct >= 10 ? Math.round(pct) : Math.round(pct * 10) / 10) + '%</text>';
+    }).join('');
+    return '<svg class="donut-svg" viewBox="0 0 160 160" width="160" height="160" role="img" aria-label="客户分级占比">' +
+      '<g transform="rotate(-90 80 80)">' + arcs + '</g>' + labels +
+      '<text x="80" y="75" text-anchor="middle" font-size="22" font-weight="800" fill="#1f2937">' + total + '</text>' +
+      '<text x="80" y="95" text-anchor="middle" font-size="11" fill="#8a94a6">' + esc(centerLabel) + '</text></svg>';
+  }
   function iconSvg(name) {
     var p = {
       users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
@@ -457,18 +545,19 @@
 
   function buildFilterQuery() { return qs(Object.assign({}, state.filters, { page: state.page, size: state.size })); }
 
-  function buildCustomerRows(items, prefix) {
+  function buildCustomerRows(items, prefix, startIdx) {
     prefix = prefix || 'customers';
+    startIdx = startIdx || 0;
     var visible = COLS.filter(function (c) { return state.cols[c.key]; });
-    var colCount = visible.length + 1;
+    var colCount = visible.length + 2;
     var rows = items.map(function (r, idx) {
       var alt = (idx % 2 === 1) ? ' alt' : '';
-      var tds = visible.map(function (c) { return '<td>' + colCell(c.key, r) + '</td>'; }).join('');
+      var tds = '<td class="idx">' + (startIdx + idx + 1) + '</td>' + visible.map(function (c) { return '<td>' + colCell(c.key, r) + '</td>'; }).join('');
       return '<tr class="cust-row' + alt + '" id="crow-' + prefix + '-' + r.customer_id + '" onclick="App.rowToggle(\'' + r.customer_id + '\', event, \'' + prefix + '\')">' + tds +
         '<td><span class="row-toggle-tip">点击行展开 ▾</span></td></tr>' +
         '<tr class="cust-detail hidden' + alt + '" id="cdetail-' + prefix + '-' + r.customer_id + '"><td colspan="' + colCount + '"><div class="cust-panel" id="cpanel-' + prefix + '-' + r.customer_id + '"><div class="empty">加载中…</div></div></td></tr>';
     }).join('');
-    var ths = visible.map(function (c) { return '<th>' + c.label + '</th>'; }).join('') + '<th>操作</th>';
+    var ths = '<th class="idx">序号</th>' + visible.map(function (c) { return '<th>' + c.label + '</th>'; }).join('') + '<th>操作</th>';
     return { ths: ths, rows: rows, colCount: colCount };
   }
 
@@ -484,7 +573,7 @@
       if (silent && tbl.querySelector('table')) tbl.innerHTML = emptyHtml; else tbl.innerHTML = emptyHtml;
       $('#custPager').innerHTML = ''; return;
     }
-    var t = buildCustomerRows(d.items, 'customers');
+    var t = buildCustomerRows(d.items, 'customers', (d.page - 1) * d.size);
     var fullHtml = '<div class="table-wrap"><table class="table"><thead><tr>' + t.ths + '</tr></thead><tbody>' + t.rows + '</tbody></table></div>';
     if (silent && tbl.querySelector('table')) patchTable(tbl, fullHtml); else tbl.innerHTML = fullHtml;
     renderPager(d.total, d.page, d.size);
@@ -1259,13 +1348,232 @@
     if (expState.inc.standard && others.length === 0) {
       var b2 = { scope: expState.scope };
       if (expState.scope === 'filtered') Object.assign(b2, state.filters);
-      window.location = '/api/export-standard?' + qs(b2); toast('正在导出标准格式…'); return;
+      window.location = withOwner('/api/export-standard?' + qs(b2)); toast('正在导出标准格式…'); return;
     }
     var inc = others.join(',') || 'customers';
     var base = { scope: expState.scope, fmt: expState.fmt, include: inc };
     if (expState.scope === 'filtered') Object.assign(base, state.filters);
-    window.location = '/api/export?' + qs(base);
+    window.location = withOwner('/api/export?' + qs(base));
     toast('正在导出…');
+  }
+
+  /* ---------------- 待办 ---------------- */
+  var TD_STATUS = { waiting: ['等待', 'wait'], doing: ['办理中', 'doing'], done: ['已完结', 'done'] };
+
+  function todoShell() {
+    var st = state.todos;
+    return '<div class="card" style="margin-bottom:14px"><div class="card-b td-toolbar">' +
+      '<div class="td-top"><div class="searchbox td-search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>' +
+        '<input id="todoSearch" placeholder="搜索待办内容 / 客户名称 / 单位 / 电话" value="' + esc(st.q) + '"><kbd>Enter</kbd></div>' +
+        '<div style="display:flex;gap:8px;margin-left:auto"><button class="btn sm" onclick="App.todoNew()">＋ 新建待办</button>' +
+        '<button class="btn ghost sm" onclick="App.todoExport()">导出表格</button></div></div>' +
+      '<div class="td-filters"><span class="flabel">时间范围</span><span class="chips">' +
+        [['day', '按日'], ['week', '按周'], ['month', '按月'], ['all', '全部']].map(function (x) {
+          return '<span class="chip ' + (st.scope === x[0] ? 'on' : '') + '" onclick="App.todoScope(\'' + x[0] + '\')">' + x[1] + '</span>';
+        }).join('') + '</span>' +
+        '<span class="flabel" style="margin-left:14px">办理状态</span><span class="chips">' +
+        [['', '全部'], ['waiting', '等待'], ['doing', '办理中'], ['done', '已完结']].map(function (x) {
+          return '<span class="chip ' + (st.status === x[0] ? 'on' : '') + '" onclick="App.todoStatus(\'' + x[0] + '\')">' + x[1] + '</span>';
+        }).join('') + '</span></div></div></div>' +
+      '<div class="result-meta" id="todoMeta"></div>' +
+      '<div class="td-bulk hidden" id="tdBulk"></div>' +
+      '<div class="card"><div class="card-b" style="padding:0" id="todoTable"><div class="empty">加载中…</div></div></div>';
+  }
+
+  function todoRows(items) {
+    if (!items.length) return '<tr><td colspan="10" class="empty">当前筛选下暂无待办</td></tr>';
+    return items.map(function (t, i) {
+      var stt = TD_STATUS[t.status] || TD_STATUS.waiting;
+      var cname = t.customer_name || '—';
+      var nameCell = t.customer_id
+        ? '<button class="link" onclick="App.gotoTodoCustomer(\'' + esc(t.customer_id) + '\')">' + esc(short(cname, 20)) + '</button>'
+        : '<span>' + esc(short(cname, 20)) + '</span>';
+      var due = esc(t.due_date || '—');
+      if (t.overdue) due = '<span class="ovd">' + due + ' · 逾期</span>';
+      var opt = ['waiting', 'doing', 'done'].map(function (k) { return '<option value="' + k + '" ' + (t.status === k ? 'selected' : '') + '>' + TD_STATUS[k][0] + '</option>'; }).join('');
+      return '<tr class="td-row" id="tdrow-' + t.todo_id + '">' +
+        '<td class="idx"><input type="checkbox" class="td-check" data-id="' + t.todo_id + '" ' + (state.todos.sel[t.todo_id] ? 'checked' : '') + ' onchange="App.todoSel(this)"></td>' +
+        '<td class="idx">' + (i + 1) + '</td>' +
+        '<td>' + nameCell + '</td>' +
+        '<td><span class="cell-strong">' + esc(short(t.customer_unit || '—', 26)) + '</span></td>' +
+        '<td><span class="cell-strong">' + esc(t.customer_phone || '—') + '</span></td>' +
+        '<td class="nowrap mini">' + esc(dt(t.created_at)) + '</td>' +
+        '<td class="nowrap">' + due + '</td>' +
+        '<td><select class="td-status ' + stt[1] + '" onchange="App.todoSetStatus(' + t.todo_id + ', this.value)">' + opt + '</select></td>' +
+        '<td class="td-text">' + esc(t.title || '') + '</td>' +
+        '<td class="nowrap"><button class="btn ghost sm" onclick="App.todoEdit(' + t.todo_id + ')">编辑</button> <button class="btn danger sm" onclick="App.todoDel(' + t.todo_id + ')">删除</button></td></tr>';
+    }).join('');
+  }
+
+  function todoTableHtml(items) {
+    return '<div class="table-wrap"><table class="table"><thead><tr>' +
+      '<th class="idx"><input type="checkbox" class="td-check" onchange="App.todoSelAll(this)"></th>' +
+      '<th class="idx">序号</th><th>客户名称</th><th>客户单位</th><th>客户联系方式</th><th>新建时间</th><th>待办时间</th><th>办理状态</th><th>待办事项内容</th><th>操作</th></tr></thead>' +
+      '<tbody id="todoRows">' + todoRows(items) + '</tbody></table></div>';
+  }
+
+  async function renderTodos(silent) {
+    var el = $('#view-todos'); if (!el) return;
+    if (!el.children.length) el.innerHTML = todoShell();
+    var ini = $('#todoSearch');
+    if (ini && !ini.dataset.bound) {
+      ini.dataset.bound = '1';
+      ini.addEventListener('keydown', function (e) { if (e.key === 'Enter') { state.todos.q = this.value.trim(); state.todos.sel = {}; renderTodos(); } });
+    }
+    var st = state.todos;
+    var d;
+    try {
+      d = await api('/api/todos?' + qs({ scope: st.scope, status: st.status, q: st.q, size: 1000 }));
+    } catch (e) { var tb0 = $('#todoTable'); if (tb0) tb0.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
+    state.todoItems = d.items || [];
+    var badge = $('#todoBadge');
+    if (badge) { var tn = d.today_count || 0; badge.textContent = tn > 99 ? '99+' : tn; badge.classList.toggle('hidden', !tn); }
+    var meta = $('#todoMeta');
+    if (meta) {
+      var c = d.counts || {};
+      var scopes = { day: '今日', week: '本周', month: '本月', all: '全部' };
+      meta.innerHTML = '<b style="color:#28374a">共 ' + (d.items || []).length + ' 条待办</b><span>· ' + scopes[st.scope] + '范围 · 等待 ' + (c.waiting || 0) + ' / 办理中 ' + (c.doing || 0) + ' / 已完结 ' + (c.done || 0) + ' · 今日待办 ' + (d.today_count || 0) + ' 条' + (d.readonly ? ' · <b style="color:#f79009">只读视图</b>' : '') + '</span>';
+    }
+    var tbl = $('#todoTable');
+    if (tbl) {
+      var tbody = $('#todoRows');
+      if (silent && tbody) patchRows(tbody, todoRows(d.items || []));
+      else tbl.innerHTML = todoTableHtml(d.items || []);
+    }
+    renderTodoBulk();
+  }
+
+  function renderTodoBulk() {
+    var box = $('#tdBulk'); if (!box) return;
+    var n = Object.keys(state.todos.sel).length;
+    box.classList.toggle('hidden', n === 0);
+    if (!n) { box.innerHTML = ''; return; }
+    box.innerHTML = '<span class="tbulk-n">已选 <b>' + n + '</b> 条</span>' +
+      '<button class="btn ghost sm" onclick="App.todoBulk(\'doing\')">标记办理中</button>' +
+      '<button class="btn ghost sm" onclick="App.todoBulk(\'done\')">标记已完结</button>' +
+      '<button class="btn ghost sm" onclick="App.todoBulk(\'waiting\')">标记等待</button>' +
+      '<button class="btn sm" onclick="App.todoExport()">导出所选</button>' +
+      '<button class="btn danger sm" onclick="App.todoBulk(\'delete\')">批量删除</button>' +
+      '<button class="btn ghost sm" onclick="App.todoSelClear()">清空选择</button>';
+  }
+  function todoSel(el) {
+    var id = el.dataset.id;
+    if (el.checked) state.todos.sel[id] = 1; else delete state.todos.sel[id];
+    renderTodoBulk();
+  }
+  function todoSelAll(el) {
+    $$('#todoRows .td-check').forEach(function (c) {
+      c.checked = el.checked;
+      if (el.checked) state.todos.sel[c.dataset.id] = 1; else delete state.todos.sel[c.dataset.id];
+    });
+    renderTodoBulk();
+  }
+  function todoSelClear() { state.todos.sel = {}; $$('#todoRows .td-check').forEach(function (c) { c.checked = false; }); renderTodoBulk(); }
+  function todoScope(v) { state.todos.scope = v; state.todos.sel = {}; renderTodos(); }
+  function todoStatus(v) { state.todos.status = v; state.todos.sel = {}; renderTodos(); }
+  function gotoTodoCustomer(cid) { if (cid) openCustomer(cid); }
+
+  var _tdCust = null;
+  function todoCustSearch(kw) {
+    kw = (kw || '').trim();
+    var list = $('#tdCustList'); if (!list) return;
+    if (!kw) { list.classList.add('hidden'); list.innerHTML = ''; return; }
+    api('/api/customers?' + qs({ keyword: kw, size: 8 })).then(function (d) {
+      var items = d.items || [];
+      list.innerHTML = items.length ? items.map(function (c) {
+        return '<div class="td-opt" onclick="App.todoPickCust(\'' + esc(c.customer_id) + '\')"><b>' + esc(c.customer_name) + '</b><span class="mini muted">' + esc(short(c.customer_unit || '—', 26)) + ' · ' + esc(c.phone_raw || '无电话') + '</span></div>';
+      }).join('') : '<div class="td-opt empty">没有匹配的客户，可直接手填客户信息</div>';
+      list.classList.remove('hidden');
+    }).catch(function () {});
+  }
+  function todoPickCust(cid) {
+    api('/api/customers/' + encodeURIComponent(cid)).then(function (d) {
+      var c = d.customer || {};
+      _tdCust = c;
+      $('#tdName').value = c.customer_name || '';
+      $('#tdUnit').value = c.customer_unit || '';
+      $('#tdPhone').value = c.phone_raw || '';
+      var sel = $('#tdSelCust');
+      sel.classList.remove('hidden');
+      sel.innerHTML = '<span class="tag-chip">' + esc(c.customer_name) + ' · ' + esc(c.customer_unit || '无单位') + '<button class="x" onclick="App.todoClearCust()">×</button></span>';
+      $('#tdCustKw').value = '';
+      $('#tdCustList').classList.add('hidden');
+    }).catch(function (e) { toast(e.message, 'err'); });
+  }
+  function todoClearCust() {
+    _tdCust = null;
+    var sel = $('#tdSelCust'); if (sel) { sel.classList.add('hidden'); sel.innerHTML = ''; }
+  }
+  function openTodoModal(it) {
+    it = it || {};
+    _tdCust = null;
+    var today = new Date().toISOString().slice(0, 10);
+    openModal('<div class="modal-h"><div><b>' + (it.todo_id ? '编辑待办' : '新建待办') + '</b><div class="sub">可关联一个客户，客户名称 / 单位 / 电话会自动带入</div></div><button class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
+      '<form onsubmit="App.saveTodo(event,' + (it.todo_id || 0) + ')"><div class="modal-b">' +
+        '<div class="mfld full"><label>关联客户（可选）</label><div class="td-cust-pick">' +
+          '<div id="tdSelCust" class="' + (it.customer_id ? '' : 'hidden') + '">' + (it.customer_id ? '<span class="tag-chip">' + esc(it.customer_name || '') + ' · ' + esc(it.customer_unit || '无单位') + '<button class="x" onclick="App.todoClearCust()">×</button></span>' : '') + '</div>' +
+          '<input id="tdCustKw" placeholder="输入客户名称 / 单位 / 电话搜索后选择…" oninput="App.todoCustSearch(this.value)">' +
+          '<div id="tdCustList" class="td-cust-list hidden"></div></div></div>' +
+        '<div class="mfld"><label>客户名称</label><input id="tdName" value="' + esc(it.customer_name || '') + '"></div>' +
+        '<div class="mfld"><label>客户单位</label><input id="tdUnit" value="' + esc(it.customer_unit || '') + '"></div>' +
+        '<div class="mfld"><label>客户联系方式</label><input id="tdPhone" value="' + esc(it.customer_phone || '') + '"></div>' +
+        '<div class="mfld"><label>待办时间</label><input type="date" id="tdDue" value="' + esc(it.due_date || today) + '"></div>' +
+        '<div class="mfld"><label>办理状态</label><select id="tdState">' + ['waiting', 'doing', 'done'].map(function (k) { return '<option value="' + k + '" ' + ((it.status || 'waiting') === k ? 'selected' : '') + '>' + TD_STATUS[k][0] + '</option>'; }).join('') + '</select></div>' +
+        '<div class="mfld full"><label>待办事项内容 <span class="req">*</span></label><textarea id="tdTitle" rows="3" placeholder="例如：回访确认报价单是否收到">' + esc(it.title || '') + '</textarea></div>' +
+      '</div><div class="modal-f"><button type="button" class="btn ghost" onclick="App.closeModal()">取消</button><button type="submit" class="btn">保存待办</button></div></form>');
+    if (it.customer_id) _tdCust = { customer_id: it.customer_id };
+  }
+  function todoNew() { if (isScoped()) return toast('只读视图不能新建待办', 'err'); openTodoModal(null); }
+  function todoEdit(id) {
+    if (isScoped()) return toast('只读视图不能修改待办', 'err');
+    var it = (state.todoItems || []).filter(function (x) { return Number(x.todo_id) === Number(id); })[0];
+    if (it) openTodoModal(it);
+  }
+  async function saveTodo(e, id) {
+    e.preventDefault();
+    var title = ($('#tdTitle') || {}).value || '';
+    if (!title.trim()) return toast('请填写待办事项内容', 'err');
+    var payload = {
+      title: title.trim(),
+      customer_id: (_tdCust && _tdCust.customer_id) || '',
+      customer_name: ($('#tdName') || {}).value || '',
+      customer_unit: ($('#tdUnit') || {}).value || '',
+      customer_phone: ($('#tdPhone') || {}).value || '',
+      due_date: ($('#tdDue') || {}).value || '',
+      status: ($('#tdState') || {}).value || 'waiting'
+    };
+    try {
+      if (id) await api('/api/todos/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      else await api('/api/todos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      closeModal(); toast(id ? '待办已更新' : '待办已创建');
+      await renderTodos(); loadTodoBadge();
+    } catch (err) { toast(err.message, 'err'); }
+  }
+  async function todoSetStatus(id, v) {
+    try { await api('/api/todos/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: v }) }); toast('办理状态已更新'); await renderTodos(); loadTodoBadge(); }
+    catch (e) { toast(e.message, 'err'); }
+  }
+  async function todoDel(id) {
+    if (!confirm('删除这条待办？')) return;
+    try { delete state.todos.sel[id]; await api('/api/todos/' + id, { method: 'DELETE' }); toast('待办已删除'); await renderTodos(); loadTodoBadge(); }
+    catch (e) { toast(e.message, 'err'); }
+  }
+  async function todoBulk(action) {
+    var ids = Object.keys(state.todos.sel).map(Number);
+    if (!ids.length) return;
+    if (action === 'delete' && !confirm('删除选中的 ' + ids.length + ' 条待办？')) return;
+    try {
+      await api('/api/todos/bulk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: ids, action: action }) });
+      state.todos.sel = {};
+      toast(action === 'delete' ? '已删除所选待办' : '已批量更新办理状态');
+      await renderTodos(); loadTodoBadge();
+    } catch (e) { toast(e.message, 'err'); }
+  }
+  function todoExport() {
+    var ids = Object.keys(state.todos.sel);
+    var q = ids.length ? { ids: ids.join(',') } : { scope: state.todos.scope, status: state.todos.status, q: state.todos.q };
+    window.location = withOwner('/api/todos/export?' + qs(q));
+    toast(ids.length ? '正在导出所选 ' + ids.length + ' 条待办…' : '正在导出待办清单…');
   }
 
   /* ---------------- 管理员 ---------------- */
@@ -1476,14 +1784,14 @@
     try { await api('/api/attachments/' + aid, { method: 'DELETE' }); toast('附件已删除'); refreshAfterCommChange(); }
     catch (e) { toast(e.message, 'err'); }
   }
-  function exportCustomerComms(cid) { window.location = '/api/customers/' + encodeURIComponent(cid) + '/communications/export'; toast('正在导出沟通记录…'); }
-  function exportComms() { window.location = '/api/export-communications?' + qs(Object.assign({ scope: 'filtered' }, state.filters)); toast('正在导出沟通记录…'); }
+  function exportCustomerComms(cid) { window.location = withOwner('/api/customers/' + encodeURIComponent(cid) + '/communications/export'); toast('正在导出沟通记录…'); }
+  function exportComms() { window.location = withOwner('/api/export-communications?' + qs(Object.assign({ scope: 'filtered' }, state.filters))); toast('正在导出沟通记录…'); }
 
   function exportContacted(kind) {
     var q = (kind === 'today')
       ? { scope: 'filtered', contacted_on: (new Date()).toISOString().slice(0, 10) }
       : { scope: 'filtered', contacted_month: (new Date()).toISOString().slice(0, 7) };
-    window.location = '/api/export-standard?' + qs(q);
+    window.location = withOwner('/api/export-standard?' + qs(q));
     toast('正在导出' + (kind === 'today' ? '今日' : '本月') + '联系客户标准表…');
   }
   /* ---------------- 今日联系客户（每日推荐页入口） ---------------- */
@@ -1538,8 +1846,28 @@
     }
     var g = {}; (d.grade || []).forEach(function (x) { g[x.k] = x.v; });
     var tot = (d.grade || []).reduce(function (s, x) { return s + x.v; }, 0);
-    var pa = tot ? Math.round((g.A || 0) / tot * 100) : 0, pb = tot ? Math.round((g.B || 0) / tot * 100) : 0, pc = tot ? Math.round((g.C || 0) / tot * 100) : 0;
-    var donut = 'background:conic-gradient(#e5484d 0 ' + pa + '%,#f79009 ' + pa + '% ' + (pa + pb) + '%,#2463eb ' + (pa + pb) + '% ' + (pa + pb + pc) + '%,#c7cfdb ' + (pa + pb + pc) + '% 100%)';
+    var gd = d.grade_delta || {};
+    function pctText(v) { var p = tot ? (v / tot * 100) : 0; return (p >= 10 ? Math.round(p) : Math.round(p * 10) / 10) + '%'; }
+    function deltaPart(o, pre) {
+      var up = (o && o.up) || 0, down = (o && o.down) || 0, net = up - down;
+      var tip = pre + '升级 +' + up + ' / 降级 -' + down;
+      if (!net) return '<span class="gdelta zero" title="' + tip + '">' + pre + ' 0</span>';
+      return '<span class="gdelta ' + (net > 0 ? 'up' : 'down') + '" title="' + tip + '">' + pre + ' ' + (net > 0 ? '+' : '') + net + '</span>';
+    }
+    function gradeLegend(color, key, label, n) {
+      return '<div class="row"><span class="sw" style="background:' + color + '"></span>' + label +
+        '<b>' + n + '</b><span class="gpct">' + pctText(n) + '</span>' +
+        '<span class="gds">' + deltaPart((gd.today || {})[key], '今日') + deltaPart((gd.month || {})[key], '本月') + '</span></div>';
+    }
+    var donutParts = [{ k: 'A', v: g.A || 0, c: '#e5484d' }, { k: 'B', v: g.B || 0, c: '#f79009' }, { k: 'C', v: g.C || 0, c: '#2463eb' }, { k: 'D', v: g.D || 0, c: '#c7cfdb' }];
+    var _acc = 0;
+    donutParts.forEach(function (p2) {
+      var frac = tot ? p2.v / tot : 0;
+      var ang = (-90 + 360 * (_acc + frac / 2)) * Math.PI / 180;
+      p2.lx = 80 + 62 * Math.cos(ang); p2.ly = 80 + 62 * Math.sin(ang);
+      _acc += frac;
+    });
+    var donut = svgDonut(donutParts, tot, '客户');
     var top = (d.top_customers || []).map(function (r) { return '<tr><td><button class="link" onclick="App.openCustomer(\'' + r.customer_id + '\')">' + esc(short(r.customer_name, 20)) + '</button></td><td>' + gp(r.grade) + '</td><td>' + r.v + ' 次</td></tr>'; }).join('') || '<tr><td colspan="3" class="empty">暂无</td></tr>';
     setView(el,
       '<div class="kpis" style="margin-bottom:14px">' +
@@ -1561,7 +1889,7 @@
         kpi('#fff4e5', '#f79009', 'users', d.kpis.no_comm_customers, '无沟通客户', '待激活', '#f79009') +
       '</div>' +
       '<div class="grid2" style="margin-top:14px"><div class="card"><div class="card-h"><b>沟通趋势（按月）</b></div><div class="card-b"><div class="bars">' + bars(d.trend) + '</div></div></div>' +
-        '<div class="card"><div class="card-h"><b>客户分级分布</b><span class="sub">共 ' + tot + ' 位</span></div><div class="card-b" style="display:flex;align-items:center;gap:24px;flex-wrap:wrap"><div class="donut" style="' + donut + '"><div class="mid"><b>' + tot + '</b><span>客户</span></div></div><div class="legend">' + legendRow('#e5484d', 'A 级', g.A || 0) + legendRow('#f79009', 'B 级', g.B || 0) + legendRow('#2463eb', 'C 级', g.C || 0) + legendRow('#c7cfdb', 'D 级', g.D || 0) + '</div></div></div></div>' +
+        '<div class="card"><div class="card-h"><b>客户分级分布</b><span class="sub">共 ' + tot + ' 位</span></div><div class="card-b" style="display:flex;align-items:center;gap:24px;flex-wrap:wrap">' + donut + '<div class="legend legend-g">' + gradeLegend('#e5484d', 'A', 'A 级', g.A || 0) + gradeLegend('#f79009', 'B', 'B 级', g.B || 0) + gradeLegend('#2463eb', 'C', 'C 级', g.C || 0) + gradeLegend('#c7cfdb', 'D', 'D 级', g.D || 0) + '</div></div></div></div>' +
       '<div class="grid2" style="margin-top:14px"><div class="card"><div class="card-h"><b>省份分布</b></div><div class="card-b">' + hbars(d.province) + '</div></div><div class="card"><div class="card-h"><b>沟通次数分布</b></div><div class="card-b">' + hbars(d.comm_dist) + '</div></div></div>' +
       '<div class="grid2" style="margin-top:14px"><div class="card"><div class="card-h"><b>通话结果分布</b></div><div class="card-b">' + hbars(d.contact_result) + '</div></div><div class="card"><div class="card-h"><b>距最后沟通天数分布</b></div><div class="card-b">' + hbars(d.gap_dist) + '</div></div></div>' +
       '<div class="grid2" style="margin-top:14px"><div class="card"><div class="card-h"><b>客户来源分布</b></div><div class="card-b">' + hbars(d.source) + '</div></div><div class="card"><div class="card-h"><b>沟通最活跃客户 TOP</b></div><div class="card-b" style="padding:0"><div class="table-wrap"><table class="table"><thead><tr><th>客户</th><th>分级</th><th>沟通次数</th></tr></thead><tbody>' + top + '</tbody></table></div></div></div></div>' +
@@ -1591,6 +1919,10 @@
     adminTab: adminTab, editAdminField: editAdminField, addTag: addTag, saveTag: saveTag, delTag: delTag, addUser: addUser, saveUser: saveUser, editUser: editUser, updateUser: updateUser, resetPwd: resetPwd, toggleUser: toggleUser, delUser: delUser, deleteBatch2: deleteBatch2,
     closeModal: closeModal, openBatchDeleteModal: openBatchDeleteModal, confirmDeleteBatch: confirmDeleteBatch, createBackup: createBackup, deleteBackup: deleteBackup, closeTab: closeTab, exportContacted: exportContacted, loadSideStats: loadSideStats,
     refreshAll: refreshAll, reloadCurrent: reloadCurrent, startAutoRefresh: startAutoRefresh, refreshIfChanged: refreshIfChanged,
+    switchOwner: switchOwner, loadOwnerSwitch: loadOwnerSwitch,
+    todoNew: todoNew, todoEdit: todoEdit, todoDel: todoDel, todoSetStatus: todoSetStatus, todoScope: todoScope, todoStatus: todoStatus,
+    todoSel: todoSel, todoSelAll: todoSelAll, todoSelClear: todoSelClear, todoBulk: todoBulk, todoExport: todoExport,
+    todoCustSearch: todoCustSearch, todoPickCust: todoPickCust, todoClearCust: todoClearCust, saveTodo: saveTodo, gotoTodoCustomer: gotoTodoCustomer,
   };
 
   function killAutocomplete(root) {
@@ -1616,6 +1948,8 @@
     // 导航绑定
     $$('.nav-item[data-view]').forEach(function (b) { b.addEventListener('click', function () { nav(b.dataset.view); }); });
     nav('dashboard');
+    loadOwnerSwitch();
+    loadTodoBadge();
     loadSideStats();
     startAutoRefresh();
     setInterval(function () { if (!document.hidden) loadSideStats(); }, 30000);

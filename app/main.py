@@ -1,18 +1,18 @@
 """客户电联辅助系统 - 应用入口。"""
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app.config import APP_NAME, APP_VERSION, DEFAULT_RECOMMEND_RULES, PROJECT_DIR
 from app.database import db, init_db
-from app.routes import admin, attachments, auth, backup, customers, dashboard, exports, imports, recommend, reports, tags
+from app.routes import admin, attachments, auth, backup, customers, dashboard, exports, imports, recommend, reports, tags, todos
 
 app = FastAPI(title=APP_NAME, version=APP_VERSION)
 app.mount("/static", StaticFiles(directory=str(PROJECT_DIR / "static")), name="static")
 templates = Jinja2Templates(directory=str(PROJECT_DIR / "templates"))
 
-for r in (auth, customers, dashboard, recommend, imports, admin, attachments, exports, reports, backup, tags):
+for r in (auth, customers, dashboard, recommend, imports, admin, attachments, exports, reports, backup, tags, todos):
     app.include_router(r.router)
 
 
@@ -27,6 +27,16 @@ def _session_user(request: Request):
     if not row or row["status"] != "active":
         return None
     return {k: row[k] for k in ("user_id", "username", "display_name", "role")}
+
+
+@app.middleware("http")
+async def _readonly_guard(request: Request, call_next):
+    """管理员「查看其他账号」= 只读视图：写接口一律不允许带 owner 参数。"""
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        owner = (request.query_params.get("owner") or "").strip()
+        if owner not in ("", "0", "self"):
+            return JSONResponse({"detail": "只读视图：不能修改其他账号的数据"}, status_code=403)
+    return await call_next(request)
 
 
 @app.on_event("startup")

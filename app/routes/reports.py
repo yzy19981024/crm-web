@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
 
 from app.database import db, rows
 from app.deps import get_current_user
+from app.routes._util import view_user
 
 router = APIRouter(prefix="/api", tags=["reports"])
 
@@ -16,8 +17,9 @@ def _scope(user, alias="c"):
 
 
 @router.get("/reports")
-def reports(user=Depends(get_current_user)):
+def reports(owner: str = "", user=Depends(get_current_user)):
     with db() as conn:
+        user = view_user(conn, user, owner)
         sw, sa = _scope(user)
         total = conn.execute(f"SELECT COUNT(*) c FROM customers c WHERE c.status='active'{sw}", sa).fetchone()["c"]
         comm_total = conn.execute(
@@ -68,15 +70,36 @@ def reports(user=Depends(get_current_user)):
         month = conn.execute(
             f"""SELECT COUNT(DISTINCT m.customer_id) c FROM communications m JOIN customers c ON c.customer_id=m.customer_id
                 WHERE substr(m.communication_date,1,7) = strftime('%Y-%m','now','localtime'){sw}""", sa).fetchone()["c"]
+        def _delta(period):
+            if period == "today":
+                cond, args0 = "date(g.changed_at)=date('now','localtime')", []
+            else:
+                cond, args0 = "substr(g.changed_at,1,7)=strftime('%Y-%m','now','localtime')", []
+            out = {gg: {"up": 0, "down": 0} for gg in ("A", "B", "C", "D")}
+            for r in conn.execute(
+                    f"""SELECT g.new_grade gg,COUNT(*) n FROM grade_changes g
+                        JOIN customers c ON c.customer_id=g.customer_id
+                        WHERE g.new_grade IS NOT NULL AND {cond}{sw} GROUP BY g.new_grade""", args0 + sa).fetchall():
+                if r[0] in out:
+                    out[r[0]]["up"] = r[1]
+            for r in conn.execute(
+                    f"""SELECT g.old_grade gg,COUNT(*) n FROM grade_changes g
+                        JOIN customers c ON c.customer_id=g.customer_id
+                        WHERE g.old_grade IS NOT NULL AND {cond}{sw} GROUP BY g.old_grade""", args0 + sa).fetchall():
+                if r[0] in out:
+                    out[r[0]]["down"] = r[1]
+            return out
+        grade_delta = {"today": _delta("today"), "month": _delta("month")}
         owners = [dict(k=r[0] or "未分配", v=r[1]) for r in conn.execute(
-            "SELECT u.display_name,COUNT(c.customer_id) FROM customers c LEFT JOIN users u ON u.user_id=c.owner_user_id "
-            "WHERE c.status='active' GROUP BY c.owner_user_id ORDER BY COUNT(c.customer_id) DESC").fetchall()]
+            f"SELECT u.display_name,COUNT(c.customer_id) FROM customers c LEFT JOIN users u ON u.user_id=c.owner_user_id "
+            f"WHERE c.status='active'{sw} GROUP BY c.owner_user_id ORDER BY COUNT(c.customer_id) DESC", sa).fetchall()]
     return {
         "kpis": {"total_customers": total, "total_communications": comm_total, "no_comm_customers": no_comm,
                  "avg_comm": round(comm_total / max(1, total - no_comm), 2)},
         "grade": grade, "province": prov, "source": source, "trend": trend, "comm_dist": comm_dist,
         "contact_result": result, "gap_dist": gap_dist, "top_customers": top,
-        "owners": owners if user.get("role") == "admin" else [],
+        "grade_delta": grade_delta,
+        "owners": owners,
         "today_contacted": today, "month_contacted": month,
         "today": __import__("datetime").date.today().isoformat(),
         "month": __import__("datetime").date.today().strftime("%Y-%m"),
@@ -84,15 +107,16 @@ def reports(user=Depends(get_current_user)):
 
 
 @router.get("/reports/contacted-today")
-def contacted_today(user=Depends(get_current_user)):
+def contacted_today(owner: str = "", user=Depends(get_current_user)):
     """今日联系过的客户清单（每日推荐页「今日联系客户」标签页用）。
 
     返回每位客户 + 其当天全部沟通记录；下载走 /api/export-standard?contacted_on=今日，
     与统计报表「今日联系客户」下载完全一致。
     """
     d = date.today().isoformat()
-    sw, sa = _scope(user)
     with db() as conn:
+        user = view_user(conn, user, owner)
+        sw, sa = _scope(user)
         items = rows(conn.execute(
             f"""SELECT c.customer_id, c.customer_name, c.customer_unit, c.phone_raw, c.province, c.city,
                        c.grade, c.communication_count, c.last_communication_date,
