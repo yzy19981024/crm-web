@@ -1,0 +1,329 @@
+# 交接文档（HANDOVER）
+
+> 写给接手本项目的同事或 AI。
+> 先读 **[AGENTS.md](../AGENTS.md)**（硬性约束）和 **[docs/ENGINEERING.md](ENGINEERING.md)**（工程规范/发布流程/回归矩阵）；本文档回答：**系统怎么运转、数据在哪、怎么上线、坑在哪**。
+> 文档时间：2026-12-24。若与代码不一致，以代码 + `git log` 为准。
+
+---
+
+## 1. 系统是什么
+
+**客户电联辅助系统（CRM）**：给销售/客服按账号管理客户与电话沟通记录，提供每日推荐跟进名单、待办提醒、统计报表、Excel 导入导出、附件、多账号数据隔离。
+
+- 技术栈：**Python 3.11 + FastAPI + SQLite + Jinja2 + 原生 HTML/CSS/JS**（无前端构建、无 Node）
+- 单进程单 worker 运行（SQLite 写并发有限，**不要加 `--workers`**）
+- 生产：`/opt/crm_app`，内网 `http://10.0.8.62:8010`，公网经 cheapyun 控制台端口映射到 8010/tcp（具体公网端口以控制台为准）
+- 本地：`python run.py` → `http://127.0.0.1:8000`
+
+---
+
+## 2. 当前状态（2026-12-24）
+
+| 项 | 值 |
+|---|---|
+| 应用版本 | `1.0.0`（`app/config.py::APP_VERSION`） |
+| 最近提交 | `eedf5ec`（规则按账号独立 + 待办到期提醒） |
+| 生产客户（active） | **3447**：admin(1) 1610 / 19153188295(4) 212 / admin2(5) 1625 |
+| 沟通记录 | 4839 |
+| 待办 | 2（生产用户真实数据） |
+| 导入批次 | 3 |
+| DB 大小 | 约 5.2 MB |
+| 附件 | 0 |
+| 静态资源版本 | 模板中 `?v=2026122417`（改动前端必须 bump） |
+
+生产账号（密码请在「管理员中心 → 用户管理」查看/重置，**不要在仓库或聊天里记录真实密码**）：
+
+| 用户名 | 角色 | 说明 |
+|---|---|---|
+| `admin` | 管理员 | 系统管理员 |
+| `admin2` | 普通(sales) | 「管理员副本」：复制了 admin 创建时的客户数据，独立数据，用于交接/演示 |
+| `19153188295` | 普通(sales) | 客户自助注册，自行导入 212 个客户 |
+| `sales01` / `sales02` | 普通(sales) | 早期演示账号，local 库有、生产有 |
+
+---
+
+## 3. 五分钟跑起来（本地）
+
+```bash
+cd crm_app
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+python run.py                       # http://127.0.0.1:8000
+```
+
+- 本地库 `data/crm.db` 首次启动自动建表/迁移/写默认标签
+- 本地默认账号 `admin / Crm@2026!Init`（仅本地；生产已轮换）
+- 改代码后必须重启 `run.py`（uvicorn 无 reload）
+- 自检与质量门禁见 §11
+
+---
+
+## 4. 目录结构与职责
+
+```
+crm_app/
+├─ run.py                  # 本地启动入口（uvicorn）
+├─ app/
+│  ├─ main.py              # FastAPI 应用装配：路由 include、startup 自检、/ 与 /login 页面
+│  ├─ config.py            # 路径/常量/默认推荐规则/分级文案（改配置先看这里）
+│  ├─ database.py          # 连接、db() 上下文、init_db() 建表迁移、rows()、log_action()
+│  ├─ deps.py              # get_current_user / require_admin / view_user(owner 只读) / owner_scope_sql
+│  ├─ selfcheck.py         # 启动自检（未定义全局名/导入/路由重复或不可调用）→ 有问题拒绝启动
+│  ├─ schema.sql           # 全部建表语句（新增表用 CREATE TABLE IF NOT EXISTS 即自动迁移）
+│  ├─ routers.py           # 汇总注册各 APIRouter
+│  ├─ routes/              # 接口层：auth/customers/dashboard/reports/recommend/todos/imports/exports/attachments/tags/admin/backup
+│  ├─ services/            # 业务层：customer_service(查询/统计重算)/recommend_service(规则+快照)/excel_service(解析导出)/backup_service(自动备份)
+│  ├─ templates/           # Jinja2：app.html(单页应用骨架) / login.html
+│  └─ static/              # css/app.css、js/app.js（全部前端逻辑，约 2000 行）
+├─ tools/                  # 一次性/可重复的数据脚本：rebuild_dataset.py / dedupe_merge_by_name.py / purge_test_data.py / check_all.sh
+├─ tests/                  # smoke.py（接口冒烟，stdlib 即可）+ ui_test.py（Playwright 端到端）
+├─ scripts/                # backup.sh（每日备份）、deploy.sh（一键部署到生产）
+├─ deploy/                 # DEPLOY.md / SERVER_STATUS.md / systemd unit / nginx 示例
+├─ docs/                   # ENGINEERING.md / HANDOVER.md（本文）/ 数据合并说明 / 数据重建说明 / 需求分析与数据库设计
+├─ data/                   # crm.db + uploads/（附件），不入库
+├─ backups/                # 手动/自动备份产物，不入库
+└─ screenshots/            # README 截图
+```
+
+---
+
+## 5. 数据模型（核心表）
+
+| 表 | 作用 | 关键字段/说明 |
+|---|---|---|
+| `users` | 账号 | `role=admin\|sales`；`password_plain` 供管理员查看；`sessions` 存登录 token |
+| `customers` | 客户（本来一行=一客户） | `owner_user_id` 决定归属；`status='active'`/软删除；`communication_count`、`last_communication_date` 由重算维护；`grade` A/B/C/D；`import_batch_id` 溯源批次 |
+| `communications` | 沟通记录 | 一个客户 1—N 条；`communication_date`、`round_number`（轮次）、`round_explicit`（手动/自动）、`content`（沟通内容）、`contact_result`（通话结果）、`grade_after`（本次后分级）、`next_follow_up_date`；`original_note_*`/`source_*` 保留导入原文 |
+| `customer_contacts` / `customer_instruments` | 多联系人 / 仪器 | 可扩展，当前主要用 customers 上的冗余字段 |
+| `tags` / `customer_tags` | 标签 | 默认「已加微信/有故障/已成交」，管理员可增删 |
+| `grade_changes` | 分级变更流水 | 统计报表「当日/当月分级升降」数据来源 |
+| `import_batches` / `source_records` | 导入批次 / 溯源 | 批次计数 inserted/updated/skipped；删除批次=客户归档 |
+| `communication_attachments` | 沟通附件 | 文件落 `data/uploads/attachments/` |
+| `todos` | 待办 | `status=waiting\|doing\|done`；`due_date`；冗余客户名/单位/电话；`owner_user_id` |
+| `app_settings` | 配置 | `recommend.rules`（系统默认规则）、`recommend.rules.user.<uid>`（某账号自定义规则，未自定义回退默认） |
+| `recommend_snapshots` | 每日推荐快照 | `(snapshot_date,user_id,customer_id,rank,rules_hash)`；当天名单冻结、不递补 |
+| `export_counters` | 导出流水号 | 键如 `2026-12-24|客户沟通记录`，用于 `（1）（2）…` 命名 |
+| `audit_logs` | 操作日志 | `log_action()` 写入，管理员中心「操作日志」可查 |
+
+**统计字段纪律**：任何增删/修改沟通、导入、清理脚本之后，必须调用 `customer_service.recalc_stats(conn, customer_id)`（或批量重算），否则列表「沟通次数/最近沟通」与报表会不一致。
+
+---
+
+## 6. 权限与数据范围（最容易改错的地方）
+
+- **角色**：`admin`（管理员）、`sales`（普通账号，自助注册默认）。
+- **数据归属**：客户/沟通/待办/附件全部按 `owner_user_id` 归属到账号，**默认只可见自己的数据**。
+- **读接口**：用 `deps.view_user(request, owner)` → 管理员可用 `?owner=<uid>` **只读**查看他人数据（前端「数据范围」下拉）；普通账号忽略该参数。
+- **写接口**：用 `deps.get_owned_customer()` / 自身 owner 校验，越权（不存在或非本人）统一返回 **404「客户不存在」**，不暴露存在性。
+- **管理员只读视图**：`view_scope` 下前端隐藏/禁用写按钮，后端对 `owner!=self` 的写操作返回 403。
+- **推荐规则按账号独立**：`PUT /api/settings/recommend` 写当前账号；`DELETE` 恢复默认（删除本账号覆盖）；快照按 `user_id` 隔离。
+- **待办**：列表/导出/批量均限定本账号；管理员只读查看他人。
+- **`GET /api/version`**（无感刷新签名）按当前账号可见范围计算，别人改动不会触发你的页面刷新。
+- 新增任何「列表/统计/导出」接口时，**必须**复用 `view_user` 或 `owner_scope_sql`，否则就是越权/串数据。
+
+---
+
+## 7. 接口地图（`/api`）
+
+| 模块 | 方法与路径 | 说明 |
+|---|---|---|
+| 认证 | `POST /login` `POST /register` `POST /logout` `GET /me` | Cookie 会话（7 天） |
+| 客户 | `GET /customers` `GET /customers/meta` `GET /customers/{id}` `POST /customers` `PUT /customers/{id}` `DELETE /customers/{id}` `POST /customers/{id}/restore` | 列表支持筛选/排序/分页/全库搜索（多词 AND） |
+| 沟通 | `GET/POST /customers/{id}/communications` `PUT/DELETE /communications/{id}` | 新增时 `round_number` 留空=自动 |
+| 工作台 | `GET /dashboard` `GET /version` | 汇总卡 + 数据签名 |
+| 推荐 | `GET /recommend` `GET/PUT/DELETE /settings/recommend` `GET /export-recommend` | PUT 保存本账号规则并重算名单；DELETE 恢复默认 |
+| 待办 | `GET/POST /todos` `PUT/DELETE /todos/{id}` `POST /todos/bulk` `GET /todos/export` | 列表返回 `due_count/overdue_count`，每条含 `due_state` |
+| 报表 | `GET /reports` `GET /reports/contacted-today` | 含今日/本月联系客户清单 |
+| 导入 | `GET /template?mode=two_sheet\|wide` `POST /import/preview` `POST /import` `GET /batches` `DELETE /batches/{id}` | 预览检查 + 字段映射 + 批次删除需密码+二次确认 |
+| 导出 | `GET /export` `GET /export-communications` `GET /export-standard` `GET /customers/{id}/communications/export` | 见 §8.4 |
+| 附件 | `POST /communications/{id}/attachments` `GET/DELETE /attachments/{id}` | 单文件 ≤30MB |
+| 标签 | `GET /tags` `POST /tags` `DELETE /tags/{id}` `PUT /customers/{id}/tags` | 管理员增删标签 |
+| 管理 | `GET/POST/PUT/DELETE /users` `GET /logs` `GET/POST/DELETE /backups` `GET /backups/auto` | 仅管理员 |
+
+---
+
+## 8. 关键业务规则
+
+### 8.1 沟通轮次
+- 新增沟通时 `round_number` 留空 → 自动 `MAX(round_number)+1`（`round_explicit='否（自动生成）'`）；也可手选/手填任意轮次。
+- 行内编辑轮次会**按日期重排相邻记录**（避免轮次与时间倒挂）；补录日期的记录参与重排。
+- 修改内容/日期/结果优先走「行内编辑」（无弹窗、不丢展开状态）。
+
+### 8.2 备注解析与日期识别（历史数据重建规则）
+- 备注**只拆分、不改写、不总结、不删除**；每个日期段=一条沟通。
+- 四位 MMDD（如 `1014`）= 2026-10-14；首次联系常无「1、」，`2、`/`3、` 表示第 2/3 次沟通。
+- 无序号但含多个日期（如「0828挂断…1119挂断」）按日期拆多条；同一客户无日期的沟通合并为一条。
+- 固话区号不得误判为日期（`_is_date_run()` 电话守卫）。
+- 同名客户按**名字**合并；单位/电话/仪器用 ` / ` 并列保留。
+- 重建/合并脚本：`tools/rebuild_dataset.py`、`tools/dedupe_merge_by_name.py`；细节见 `docs/数据合并说明.md`、`docs/数据重建说明.md`。
+
+### 8.3 导入流程
+1. 下载模板（两 Sheet：客户+沟通 / 单表宽表）
+2. 选文件 → **导入前检查**（表头识别、行数、必填缺失、重复客户提示）
+3. 表头别名自动识别；识别不了可手动指定「客户名称列」
+4. 入库：按当前账号归属（`owner_user_id`）；同账号内按客户名/单位去重合并；统计 inserted/updated/skipped；写 `import_batches` + `source_records`
+5. 导入后自动生成一次独立备份（`backup_service`）
+6. 批次可删除：**需登录密码 + 二次确认**，删除=该批次客户归档隐藏（批次记录保留标记「已删除」），删除前自动备份
+
+> 用户故障案例：源表列名不规范时曾出现「只导入 1 行（示例行）」——先跑导入前检查看 skipped 原因。
+
+### 8.4 导出与命名
+| 导出 | 入口 | 文件名 |
+|---|---|---|
+| 全库/筛选 | 导入导出页 | Excel 三 Sheet（客户/沟通/合并宽表）或 CSV |
+| 标准导出 | 客户列表/筛选 | 按客户合并沟通：`日期：内容`（三空格分隔） |
+| 沟通导出 | 列表筛选 / 单客户 | 沟通明细 |
+| 今日/本月联系客户 | 统计报表 + 今日页 | `yyyy-MM-dd客户沟通记录（n）.xlsx`（n 由 `export_counters` 递增） |
+| 推荐名单 | 每日推荐 | 当日推荐客户清单 |
+| 待办 | 待办页 | `待办清单_yyyy-MM-dd.xlsx`（支持当前筛选/搜索/多选） |
+
+### 8.5 每日推荐
+- 规则字段：距最后沟通 ≥N 天、包含分级、每日上限、排除无电话、包含从未联系、排序策略。
+- **当日名单快照冻结**：同账号同规则当天不再重算，联系客户后名单不减、不递补；**保存规则**或点「恢复默认」后重算。
+- 规则按账号独立保存；系统默认规则是未自定义账号的默认值（`app_settings.recommend.rules`）。
+
+### 8.6 待办
+- 状态：等待 / 办理中 / 已完结；`PUT` 改状态、`POST /todos/bulk` 批量改状态/删除。
+- 到期计算：`due_state = overdue | today | soon | normal`；侧栏红点 = 今天及已到期数；表格里逾期红字、今天到期红字、3 天内橙色。
+- 待办内容冗余客户名/单位/电话，客户被改名/删除后待办仍可读。
+
+### 8.7 无感局部刷新（前端约定）
+- `api()` 对非 GET 成功后 `markDataChanged()`（300ms 防抖）→ `refreshAll({force:true})`；每 10s 轮询 `/api/version` 比对签名；窗口 focus/visibility 立即核对。
+- 静默路径**只 patch 变化的行/卡片**（`patchTable/patchRows/patchChildren`），禁止整页 `innerHTML`、禁止出现「加载中」、禁止收起展开面板、刷新后恢复滚动位置。
+- 编辑中（弹窗打开/输入框聚焦）跳过后台刷新，避免覆盖用户输入。
+
+---
+
+## 9. 数据文件与备份
+
+| 位置 | 内容 |
+|---|---|
+| `data/crm.db` | SQLite 主库（生产约 5MB） |
+| `data/uploads/attachments/` | 沟通附件原文件 |
+| `backups/crm_backup_*.tar.gz` | 手动备份（管理员中心可创建/下载），保留最近 **14** 份 |
+| `backups/auto/` | 业务自动备份（导入/删除批次前），保留最近 **200** 份 |
+| `backups/crm_*.db` | 部署前 DB 快照（scripts/deploy.sh） |
+| 服务器 `scripts/backup.sh` | 每日 **02:00**（systemd timer `crm-backup.timer`）打包 DB+uploads，保留 14 份 |
+
+**恢复流程（务必先停服务）**：
+
+```bash
+systemctl stop crm-web
+cd /opt/crm_app
+tar xzf backups/crm_backup_YYYYMMDD_HHMMSS.tar.gz -C data/   # 覆盖 crm.db + uploads
+chown -R root:root data
+systemctl start crm-web
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8010/login   # 期望 200
+```
+
+清理测试数据：`tools/purge_test_data.py`（按「测试/冒烟测试」前缀，带 `--apply` 才真删，并重算统计）。
+
+---
+
+## 10. 部署与运维
+
+| 项 | 值 |
+|---|---|
+| 主机 | `cheap-host1.cheapyun.com`（NAT VPS，VM510114280） |
+| SSH | `ssh -i ~/.ssh/crm_deploy -p 17048 root@cheap-host1.cheapyun.com`（**只有该 key 被授权**；短时间多次连接会限流，重试即可） |
+| 内网 IP | `10.0.8.62`(eth1) / `192.168.2.110`(eth0) |
+| 应用目录 | `/opt/crm_app` |
+| 服务 | `crm-web.service` → `uvicorn app.main:app --host 0.0.0.0 --port 8010 --workers 1` |
+| Python | 复用 `/opt/bj261211-web/.venv/bin/python3.11`（该机**无外网 pip**，不要新建 venv 装包） |
+| 定时备份 | `crm-backup.timer`（每日 02:00，`scripts/backup.sh`） |
+| 日志 | `journalctl -u crm-web -n 100 --no-pager` |
+| 公网 | cheapyun 控制台端口映射 `公网端口 → 10.0.8.62:8010 (tcp)`；HTTPS/反代未配置 |
+
+**升级流程**（本地改完、测试通过后）：
+
+```bash
+cd crm_app
+scripts/deploy.sh          # 备份 + rsync + 重启 + 输出 login 状态码/版本号
+```
+
+验证：`/login` 200、页面 `?v=` 是新的、`journalctl -u crm-web -n 50` 无异常、关键页面/接口手点一遍。
+**回滚**：`git revert <sha>` → `scripts/deploy.sh`；数据回滚用 §9 备份。
+
+常见故障：
+- SSH `kex_exchange_identification: Connection reset` → 连接被限流，等 10–15s 重试
+- 静态资源 404 / 页面不更新 → 检查 `?v=` 是否 bump、用户是否 `Ctrl+F5`
+- 服务起不来 → `python -m app.selfcheck`（启动自检会拒绝带 NameError 的代码）
+- `Address already in use`（本地 8000）→ `lsof -ti tcp:8000 | xargs -r kill -9`
+
+---
+
+## 11. 质量门禁与测试
+
+```bash
+python -m app.selfcheck            # 启动自检：未定义全局名 / 导入 / 路由完整性
+tools/check_all.sh                 # 自检 + 语法编译
+RUN_SMOKE=1 tools/check_all.sh     # 再加接口冒烟（需本地服务已启动）
+PYTHON=<python> tools/check_all.sh # 指定解释器（本机默认 python3 可能缺依赖）
+```
+
+- `tests/smoke.py`：登录、工作台、客户 CRUD、沟通轮次、标签、待办（含到期）、报表/今日页、推荐、导出、导入模板、管理员、只读数据范围、销售隔离（他人客户 404 / 管理接口 403）、**推荐规则按账号独立与恢复默认**。会创建「冒烟测试…」数据并**自动清理**。
+- `tests/ui_test.py`：Playwright 端到端（需 `pip install playwright && playwright install chromium`）。本机用 DSH 运行时：
+  `/Users/yzy/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/bin/python3`
+- 前端改动后必须确认：无 console 报错、静默刷新无闪烁/不收起展开面板、`?v=` 已 bump。
+
+---
+
+## 12. 踩坑记录（历史事故 → 结论）
+
+| # | 事故 | 根因 | 现在的防线 |
+|---|---|---|---|
+| 1 | `/api/tags` 500 | `tags.py` 用了 `view_user` 却没 import | 启动自检拒绝启动；smoke 覆盖 |
+| 2 | 保存客户「没反应」 | 曾为禁用输入历史随机改 `input name`，导致读不到值 | 不改 name + `readForm()` 兜底 |
+| 3 | 两个标签页同客户互相串 | DOM id 重复 `cdetail-<id>` | 全部带视图前缀 `crow-<prefix>-<id>` |
+| 4 | 改信息后展开面板被收起、页面往上跳 | 静默刷新整表重建、展开状态丢失 | in-place patch + `state.expanded*` 恢复 + 滚动位置恢复 |
+| 5 | 用户看不到新版本 | 静态缓存 | `?v=2026MMDDHH` 必须 bump + 告知 `Ctrl+F5` |
+| 6 | 固话被当成日期 | `0530-5198226` 命中日期正则 | `_is_date_run()` 电话守卫 |
+| 7 | 搜索「王君 139…」查不到 | 整串当一个关键字 | 空格分词 AND |
+| 8 | 备注大量缺失 | 用了旧版源 Excel | 以 `2019-2024客户表_整理后(1).xlsx` 重建 |
+| 9 | 同名客户没合并 | 先按「名字+单位」合并 | 改为仅按名字合并 |
+| 10 | 导入只进示例行 | 列名不规范→几乎全 skipped | 导入前检查 + 手动指定客户名称列 |
+| 11 | 服务器没有 sqlite3 命令 | 精简镜像 | 用 `/opt/bj261211-web/.venv/bin/python3.11 -c` |
+| 12 | 本机 python3 缺依赖 | 系统 Python 无 fastapi/playwright | 用 DSH runtime 解释器 |
+| 13 | 部署 SSH 被拒 | 用了默认 `id_ed25519` | 统一 `-i ~/.ssh/crm_deploy` |
+
+---
+
+## 13. 交接清单 / 已知限制 / 后续建议
+
+**接手必做**
+1. 拿到服务器 SSH key（`~/.ssh/crm_deploy`）与 cheapyun 控制台账号；确认公网端口映射现状。
+2. 登录 `admin` 检查「管理员中心 → 用户管理/备份/操作日志」。
+3. 跑 `tools/check_all.sh` + `RUN_SMOKE=1` 确认本地环境。
+4. 阅读 `docs/ENGINEERING.md §7`（发布流程）后再动生产。
+
+**已知限制**
+- SQLite 单写者：**只能单 worker**；并发高时写会排队（`database is locked` 重试已内置超时）
+- 没有 HTTPS/反向代理、没有登录失败锁定/验证码（内网/小团队定位）
+- 软删除客户有恢复接口（`POST /customers/{id}/restore`）但前端无「回收站」界面
+- 附件功能可用，但生产当前 0 附件
+- 无邮件/短信提醒；待办提醒仅站内红点
+- 时区固定 `Asia/Shanghai`
+- 数据导入按「当前账号」归属；管理员不能代替他人导入
+
+**后续建议（按价值排序）**
+1. 客户回收站 UI（恢复误删）
+2. 客户负责人批量分配（管理员把某批客户转给某销售）
+3. 操作日志检索与导出
+4. HTTPS + Nginx 反代 + 访问日志
+5. 字段自定义 / 多联系人 UI
+6. 报表增加导出与时间维度对比
+
+---
+
+## 14. 变更记录
+
+| 日期 | 提交 | 内容 |
+|---|---|---|
+| 2026-12-24 | `eedf5ec` | 推荐规则按账号独立 + 恢复默认；待办到期提醒/侧栏红点 |
+| 2026-12-24 | `82820cf` | 启动自检 `app/selfcheck.py`、`tools/check_all.sh`、`docs/ENGINEERING.md`、`AGENTS.md` |
+| 2026-12-24 | `76aee32` | 修复 `/api/tags` 500（补 import） |
+| 2026-12-23 | `aed07a1` / `a7b8b0e` | 待办模块、客户/推荐序号、分级分布升降与百分比、管理员只读数据范围 |
+| 2026-12-23 | `8c1bad7` | 账户隔离加固（404 语义、版本签名 scope、标签计数 scope） |
+| 2026-12-22 | `5ceb6a4` 等 | 无感局部刷新、推荐快照冻结、今日联系客户页、导出命名流水号 |
+| 2026-12-18 | — | 数据重建（1587 客户 / 2319 沟通）、同日上线服务器与 GitHub |
+
+> 更早的详细历史看 `git log --oneline` 与各次提交信息。

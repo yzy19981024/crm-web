@@ -1,6 +1,6 @@
 # AGENTS.md — 接手本仓库必须先读
 
-详细规范见 **[docs/ENGINEERING.md](docs/ENGINEERING.md)**，本文件只列最容易被忽略的硬性要求。
+详细规范见 **[docs/ENGINEERING.md](docs/ENGINEERING.md)**；系统全貌/部署/踩坑见 **[docs/HANDOVER.md](docs/HANDOVER.md)**。本文件只列最容易被忽略的硬性要求。
 
 ## 开工前
 

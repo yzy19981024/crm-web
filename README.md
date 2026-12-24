@@ -65,6 +65,8 @@ python run.py         # 启动： http://127.0.0.1:8000
 
 ## 三、目录结构（可维护性）
 
+> 交接/运维请看 **[docs/HANDOVER.md](docs/HANDOVER.md)**；工程规范见 **[docs/ENGINEERING.md](docs/ENGINEERING.md)**。
+
 ```
 crm_app/
 ├─ run.py                 # 启动入口
@@ -138,7 +140,7 @@ crm_app/
 - 备份：`GET/POST /api/admin/backups`（每日备份），`GET /api/admin/backups/auto`（导入 / 删除批次自动备份）
 - 附件：`POST /api/communications/{id}/attachments`，`GET/DELETE /api/attachments/{id}`
 - 沟通导出：`GET /api/customers/{id}/communications/export`，`GET /api/export-communications`
-- 待办：`GET/POST /api/todos`（列表返回 `due_count`/`overdue_count`，每条含 `due_state`/`due_days`），`PUT/DELETE /api/todos/{id}`，`POST /api/todos/bulk`（批量改状态/删除），`GET /api/todos/export`（筛选/搜索/多选导出）
+- 待办：`GET/POST /api/todos`（列表返回 `due_count`/`overdue_count`，每条含 `due_state`），`PUT/DELETE /api/todos/{id}`，`POST /api/todos/bulk`（批量改状态/删除），`GET /api/todos/export`（筛选/搜索/多选导出）
 - 报表：`GET /api/reports`（含分级当日/当月升降 `grade_delta`），`GET /api/reports/contacted-today`（今日联系客户清单）
 - 数据范围：所有 GET 接口支持 `?owner=<用户ID>`（仅管理员，只读）
 - 工作台：`GET /api/dashboard`
