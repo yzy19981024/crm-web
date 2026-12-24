@@ -76,8 +76,9 @@ crm_app/
 │  ├─ database.py         # 连接、初始化、审计日志
 │  ├─ security.py         # 密码哈希、会话令牌
 │  ├─ deps.py             # 登录用户 / 管理员 / 数据范围
-│  ├─ main.py             # 应用装配、页面路由
-│  ├─ routes/             # 接口分层：auth / customers / dashboard / recommend / imports / admin
+│  ├─ main.py             # 应用装配、页面路由、startup 自检
+│  ├─ selfcheck.py        # ★ 启动自检：未定义全局名 / 导入 / 路由完整性
+│  ├─ routes/             # 接口分层：auth / customers / dashboard / recommend / imports / admin / todos / tags / exports
 │  └─ services/           # 业务：customer_service / recommend_service / excel_service
 ├─ templates/             # Jinja2：login.html / app.html
 ├─ static/
@@ -85,7 +86,10 @@ crm_app/
 │  └─ js/app.js           # 单页应用逻辑（按视图分函数）
 ├─ data/crm.db            # SQLite 数据库（请定期备份）
 ├─ backups/auto/          # 导入 / 删除批次时自动生成的独立备份
-└─ tests/                 # smoke.py 接口测试、ui_test.py 浏览器截图测试
+├─ tools/                  # data 脚本 + check_all.sh 一键自检
+├─ docs/ENGINEERING.md     # ★ 工程规范与发布标准（改动前必读）
+├─ AGENTS.md               # 给接手者（含 AI）的硬性要求速查
+└─ tests/                 # smoke.py 接口回归、ui_test.py 浏览器测试
 ```
 
 ### 常见二次开发指引（改哪里）
@@ -140,12 +144,19 @@ crm_app/
 
 ---
 
-## 六、测试
+## 六、测试与质量门禁
 
 ```bash
-python tests/smoke.py       # 接口冒烟：登录/CRUD/轮次/推荐/隔离/权限（需先启动服务）
-python tests/ui_test.py     # Playwright 打开真实页面截图 + 检查前端错误（需 pip install playwright && playwright install chromium）
+python -m app.selfcheck          # 启动自检：未定义全局名（漏 import）/ 模块导入 / 路由完整性
+tools/check_all.sh               # 自检 + 语法编译
+RUN_SMOKE=1 tools/check_all.sh   # 再加接口冒烟（需先启动服务）
+python tests/smoke.py            # 接口回归（自动清理测试数据）；也可 CRM_BASE=... 指向其他环境
+python tests/ui_test.py          # Playwright 页面测试（需 pip install playwright && playwright install chromium）
 ```
+
+- **启动即自检**：`app/selfcheck.py` 在 FastAPI startup 阶段执行，任何未定义全局名、模块导入失败、路由重复/不可调用，都会让服务**拒绝启动**（历史事故：`tags.py` 用了 `view_user` 却没 import，导致 `/api/tags` 500）。
+- 冒烟覆盖：登录、工作台、客户 CRUD、沟通轮次、标签、待办、报表/今日联系客户、推荐、导出、导入模板、管理员、只读数据范围、销售隔离（他人客户 404 / 管理员接口 403）。
+- **工程规范**：[docs/ENGINEERING.md](docs/ENGINEERING.md) —— 影响面检查清单、回归矩阵、发布流程、数据纪律、AI 协作规则；[AGENTS.md](AGENTS.md) 为速查版。
 
 ---
 

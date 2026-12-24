@@ -1,4 +1,6 @@
 """客户电联辅助系统 - 应用入口。"""
+import logging
+
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -7,6 +9,9 @@ from fastapi.templating import Jinja2Templates
 from app.config import APP_NAME, APP_VERSION, DEFAULT_RECOMMEND_RULES, PROJECT_DIR
 from app.database import db, init_db
 from app.routes import admin, attachments, auth, backup, customers, dashboard, exports, imports, recommend, reports, tags, todos
+from app.selfcheck import check_package, check_routes, format_issues
+
+logger = logging.getLogger("uvicorn.error")  # 与 uvicorn 同一条日志通道，startup 日志可见
 
 app = FastAPI(title=APP_NAME, version=APP_VERSION)
 app.mount("/static", StaticFiles(directory=str(PROJECT_DIR / "static")), name="static")
@@ -41,6 +46,13 @@ async def _readonly_guard(request: Request, call_next):
 
 @app.on_event("startup")
 def _startup():
+    # 启动自检（详见 docs/ENGINEERING.md）：漏 import / 未定义名 / 路由重复等问题在此拦截，
+    # 不让「能启动、一请求就 500」的代码上线。
+    issues = check_package() + check_routes(app)
+    if issues:
+        logger.error("启动自检失败：\n%s", format_issues(issues))
+        raise RuntimeError("启动自检失败：" + format_issues(issues))
+    logger.info("启动自检通过：未定义全局名 0 / 路由完整（app/selfcheck.py）")
     init_db()
     with db() as conn:
         if not conn.execute("SELECT 1 FROM users WHERE role='admin'").fetchone():
