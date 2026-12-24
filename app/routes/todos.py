@@ -74,11 +74,22 @@ def list_todos(scope: str = "all", status: str = "", q: str = "", owner: str = "
                 ORDER BY CASE t.status WHEN 'waiting' THEN 0 WHEN 'doing' THEN 1 ELSE 2 END,
                          t.due_date ASC, t.todo_id DESC
                 LIMIT ?""", args + [size]).fetchall()]
+        today_iso = date.today().isoformat()
         for it in items:
             it["customer_unit"] = it.get("live_unit") or it.get("customer_unit") or ""
             it["customer_phone"] = it.get("live_phone") or it.get("customer_phone") or ""
             it["status_label"] = STATUS_LABEL.get(it["status"], it["status"])
-            it["overdue"] = bool(it["status"] != "done" and it["due_date"] and it["due_date"] < date.today().isoformat())
+            due, status = it.get("due_date") or "", it.get("status")
+            if status != "done" and due:
+                if due < today_iso:
+                    it["due_state"] = "overdue"
+                elif due == today_iso:
+                    it["due_state"] = "today"
+                else:
+                    it["due_state"] = ""
+            else:
+                it["due_state"] = ""
+            it["overdue"] = it["due_state"] == "overdue"
         counts = {"waiting": 0, "doing": 0, "done": 0, "total": 0}
         for r in conn.execute(
                 f"SELECT t.status,COUNT(*) n FROM todos t WHERE 1=1{sql} GROUP BY t.status", args).fetchall():
@@ -86,7 +97,16 @@ def list_todos(scope: str = "all", status: str = "", q: str = "", owner: str = "
             counts["total"] += r[1]
         today_scope_sql, today_args = _where(su, "day", "", "")
         today_n = conn.execute(f"SELECT COUNT(*) c FROM todos t WHERE 1=1{today_scope_sql}", today_args).fetchone()["c"]
+        # 到期提醒：待办时间已到（今天或更早）且尚未完结，主菜单红点用这个数
+        due_sql = (" AND t.owner_user_id = ? AND t.status <> 'done' "
+                   "AND t.due_date IS NOT NULL AND t.due_date <> '' AND t.due_date <= ? ")
+        due_n = conn.execute(f"SELECT COUNT(*) c FROM todos t WHERE 1=1{due_sql}",
+                             [su["user_id"], today_iso]).fetchone()["c"]
+        overdue_sql = due_sql.replace("<= ?", "< ?")
+        overdue_n = conn.execute(f"SELECT COUNT(*) c FROM todos t WHERE 1=1{overdue_sql}",
+                                 [su["user_id"], today_iso]).fetchone()["c"]
     return {"items": items, "counts": counts, "today_count": today_n,
+            "due_count": due_n, "overdue_count": overdue_n,
             "scope_user": su.get("display_name") or su.get("username"),
             "readonly": bool(su.get("readonly")), "today": date.today().isoformat()}
 
@@ -237,12 +257,24 @@ def export_todos(scope: str = "all", status: str = "", q: str = "", ids: str = "
                     LEFT JOIN customers c ON c.customer_id=t.customer_id
                     WHERE 1=1{sql} ORDER BY t.due_date, t.todo_id""", args).fetchall()]
     wb = Workbook(); ws = wb.active; ws.title = "待办清单"
-    cols = ["序号", "客户名称", "客户单位", "客户联系方式", "新建时间", "待办时间", "办理状态", "待办事项内容"]
+    today_iso = date.today().isoformat()
+    cols = ["序号", "客户名称", "客户单位", "客户联系方式", "新建时间", "待办时间", "到期提示",
+            "办理状态", "待办事项内容"]
     _write_header(ws, cols)
     for i, t in enumerate(items, start=1):
+        due = t.get("due_date") or ""
+        if t.get("status") != "done" and due:
+            if due < today_iso:
+                due_tip = "逾期"
+            elif due == today_iso:
+                due_tip = "今天到期"
+            else:
+                due_tip = ""
+        else:
+            due_tip = ""
         ws.append([i, t.get("customer_name") or "", t.get("live_unit") or t.get("customer_unit") or "",
                    t.get("live_phone") or t.get("customer_phone") or "", t.get("created_at") or "",
-                   t.get("due_date") or "", STATUS_LABEL.get(t.get("status"), t.get("status")),
+                   due, due_tip, STATUS_LABEL.get(t.get("status"), t.get("status")),
                    t.get("title") or ""])
     _autosize(ws)
     buf = io.BytesIO(); wb.save(buf)

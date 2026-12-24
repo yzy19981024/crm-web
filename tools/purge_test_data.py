@@ -82,8 +82,15 @@ for cid in affected:
                 (row[0], row[1], cid))
     recomputed += 1
 
+# 分级变更流水 / 推荐快照：清理已不存在客户的孤儿记录（测试客户删除后残留）
+orphan_grade = cur.execute(
+    "DELETE FROM grade_changes WHERE customer_id NOT IN (SELECT customer_id FROM customers)").rowcount
+orphan_snap = cur.execute(
+    "DELETE FROM recommend_snapshots WHERE customer_id NOT IN (SELECT customer_id FROM customers)").rowcount
+
 conn.commit()
 print(f"库：{DB}")
 print(f"清除客户 {len(cust_ids)} 个 / 沟通 {len(comm_ids)} 条 / 待办 {len(todo_ids)} 条 / "
-      f"标签 {len(tag_ids)} 个 / 附件 {len(att_rows)} 个（删除文件 {removed_files} 个），重算客户 {recomputed} 个")
+      f"标签 {len(tag_ids)} 个 / 附件 {len(att_rows)} 个（删除文件 {removed_files} 个），重算客户 {recomputed} 个，"
+      f"清理孤儿分级流水 {orphan_grade} 条 / 孤儿推荐快照 {orphan_snap} 条")
 conn.close()

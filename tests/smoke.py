@@ -12,6 +12,7 @@
 import http.cookiejar
 import json
 import os
+from datetime import date, timedelta
 import subprocess
 import sys
 import urllib.error
@@ -163,6 +164,18 @@ try:
     check(c == 200, "待办改办理中")
     c, d = call(ADMIN, "/api/todos/export?scope=all", raw=True)
     check(c == 200 and d[:2] == b"PK", "待办导出 xlsx")
+    # 到期提醒：昨天到期的待办应标记 overdue，并计入 due_count / overdue_count
+    c, d = call(ADMIN, "/api/todos", "POST", {"title": "冒烟测试待办-到期",
+                                             "due_date": (date.today() - timedelta(days=1)).isoformat()})
+    due_id = d.get("todo_id") if c == 200 else None
+    if due_id:
+        CREATED_TODOS.append(due_id)
+    c, d = call(ADMIN, "/api/todos?scope=all&size=2000")
+    due_item = next((t for t in d.get("items", []) if t.get("todo_id") == due_id), None) if due_id else None
+    check(bool(due_item and due_item.get("due_state") == "overdue"),
+          f"到期待办标记 due_state={due_item and due_item.get('due_state')}")
+    check(c == 200 and (d.get("due_count") or 0) >= 1 and (d.get("overdue_count") or 0) >= 1,
+          f"到期统计 due={d.get('due_count')} overdue={d.get('overdue_count')}")
 
     print("== 管理员：导出 / 模板 / 管理 ==")
     c, d = call(ADMIN, "/api/export?scope=all", raw=True)
@@ -209,6 +222,30 @@ try:
         c, d = call(sales, "/api/todos")
         ok_own = c == 200 and all(t.get("owner_user_id") == d.get("user_id") for t in d.get("items", []))
         check(ok_own, "销售只见自己的待办")
+
+        print("== 推荐规则：按账号独立 ==")
+        c, _ = call(ADMIN, "/api/settings/recommend")
+        orig_admin = dict((_ or {}).get("rules") or {})
+        c, _ = call(sales, "/api/settings/recommend")
+        orig_sales = dict((_ or {}).get("rules") or {})
+        tmp = dict(orig_admin); tmp["last_contact_days"] = int(orig_admin.get("last_contact_days", 30)) + 7
+        c, _ = call(ADMIN, "/api/settings/recommend", "PUT", tmp)
+        check(c == 200, "管理员保存推荐规则")
+        c, d = call(ADMIN, "/api/settings/recommend")
+        check(c == 200 and d["rules"]["last_contact_days"] == tmp["last_contact_days"], "管理员规则已生效")
+        c, d = call(sales, "/api/settings/recommend")
+        check(d["rules"]["last_contact_days"] == orig_sales.get("last_contact_days"), "管理员改规则不影响销售账号")
+        c, _ = call(ADMIN, "/api/settings/recommend", "PUT", orig_admin)
+        check(c == 200, "管理员规则恢复")
+        stmp = dict(orig_sales); stmp["last_contact_days"] = int(orig_sales.get("last_contact_days", 30)) + 5
+        c, _ = call(sales, "/api/settings/recommend", "PUT", stmp)
+        check(c == 200, "普通账号可保存自己的推荐规则")
+        c, d = call(sales, "/api/settings/recommend")
+        check(d["rules"]["last_contact_days"] == stmp["last_contact_days"], "普通账号规则只对自己生效")
+        c, d = call(ADMIN, "/api/settings/recommend")
+        check(d["rules"]["last_contact_days"] == orig_admin.get("last_contact_days"), "普通账号改规则不影响管理员")
+        c, d = call(sales, "/api/settings/recommend", "DELETE")
+        check(c == 200 and d["rules"] == orig_sales, "恢复默认规则（删除本账号覆盖）")
 finally:
     print("== 清理测试数据 ==")
     cleanup()

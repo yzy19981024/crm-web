@@ -200,3 +200,4 @@ ssh ... "journalctl -u crm-web -n 30 --no-pager"                     # 见「启
 | 日期 | 内容 |
 |---|---|
 | 2026-12-24 | 建立本规范；新增启动自检 `app/selfcheck.py`、`tools/check_all.sh`、重构 `tests/smoke.py` |
+| 2026-12-24 | 推荐规则改为**按账号独立**（`app_settings` key `recommend.rules.user.<uid>`，未自定义回退 `recommend.rules`）；新增 `DELETE /api/settings/recommend` 恢复默认；快照按 `user_id` 隔离。待办增加**到期提醒**（`due_state`/`due_days`/`due_count`/`overdue_count`，侧栏红点=今天+已到期，表格逾期红字）。冒烟补两项回归 |

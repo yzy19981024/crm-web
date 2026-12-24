@@ -467,3 +467,12 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}
 .donut-svg{flex:0 0 160px;display:block}
 
 .nav-badge.hidden{display:none}
+
+/* ---------- 待办列表：统一字号 + 到期提醒 ---------- */
+.td-row td{font-size:12.5px}
+.td-row .link.td-cust-name{font-size:12.5px;font-weight:600;color:#1b2942}
+.td-row .td-cust-sub{font-size:12.5px;font-weight:400;color:#4a5a73}
+.td-row td.td-text{font-size:12.5px;color:#28374a}
+.td-row.due-row td{background:#fffaf2}
+.td-row.due-row:hover td{background:#fff4e3}
+.due-now{color:#e5484d;font-weight:600}

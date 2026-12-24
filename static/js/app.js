@@ -361,9 +361,10 @@
   async function loadTodoBadge() {
     var b = $('#todoBadge'); if (!b) return;
     try {
-      var d = await api('/api/todos?scope=day&size=1');
-      var n = d.today_count || 0;
+      var d = await api('/api/todos?scope=all&size=1');
+      var n = d.due_count != null ? d.due_count : (d.today_count || 0);
       b.textContent = n > 99 ? '99+' : n;
+      b.title = '到期未完结待办 ' + n + ' 条（今日 ' + (d.today_count || 0) + ' · 逾期 ' + (d.overdue_count || 0) + '）';
       b.classList.toggle('hidden', n === 0);
     } catch (e) { b.classList.add('hidden'); }
   }
@@ -1066,9 +1067,8 @@
     try { d = await api('/api/recommend'); rr = await api('/api/settings/recommend'); } catch (e) { el.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
     state.recRules = rr.rules; state.recItems = d.items; state.recTotal = (d.total != null ? d.total : d.count);
     var g = {}; d.items.forEach(function (x) { g[x.grade] = (g[x.grade] || 0) + 1; });
-    var isAdmin = USER.role === 'admin';
     var rules = rr.rules;
-    var chip = function (gg) { return '<span class="chip ' + ((rules.include_grades || []).indexOf(gg) >= 0 ? 'on' : '') + '" data-g="' + gg + '" onclick="App.pickRuleGrade' + (isAdmin ? '(this)' : '(this,true)') + '">' + gg + '</span>'; };
+    var chip = function (gg) { return '<span class="chip ' + ((rules.include_grades || []).indexOf(gg) >= 0 ? 'on' : '') + '" data-g="' + gg + '" onclick="App.pickRuleGrade(this)">' + gg + '</span>'; };
     var kpisHtml =
       '<div class="kpis" style="margin-bottom:14px">' +
         kpi('#eaf0fe', '#2463eb', 'calendar', (d.total != null ? d.total : d.count), '候选总数 (N)', '符合推荐规则', '#2463eb') +
@@ -1083,14 +1083,15 @@
           '<div class="col-panel hidden" id="recColPanel">' + colPanelHTML() + '</div>' +
           '<div class="result-meta" id="recMeta" style="padding:8px 16px 0"></div>' +
           '<div class="card-b" style="padding:0" id="recTable"><div class="empty">加载中…</div></div></div>' +
-        '<div style="display:flex;flex-direction:column;gap:14px"><div class="card"><div class="card-h"><b>推荐规则设置</b><span class="sub">' + (isAdmin ? '保存后即时生效' : '仅管理员可修改') + '</span></div><div class="card-b">' +
-          '<div class="setrow"><div class="lab"><b>距最后沟通 ≥ 天数</b><span>超过该天数进入推荐</span></div><input class="num" id="rDays" type="number" value="' + rules.last_contact_days + '" ' + (isAdmin ? '' : 'disabled') + '></div>' +
+        '<div style="display:flex;flex-direction:column;gap:14px"><div class="card"><div class="card-h"><b>推荐规则设置</b><span class="sub">仅对当前账号生效 · 保存后立即重新生成</span></div><div class="card-b">' +
+          '<div class="setrow"><div class="lab"><b>距最后沟通 ≥ 天数</b><span>超过该天数进入推荐</span></div><input class="num" id="rDays" type="number" value="' + rules.last_contact_days + '"></div>' +
           '<div class="setrow"><div class="lab"><b>包含客户分级</b><span>多选</span></div><div class="chips">' + chip('A') + chip('B') + chip('C') + chip('D') + '</div></div>' +
-          '<div class="setrow"><div class="lab"><b>每日推荐上限</b><span>控制每日工作量</span></div><input class="num" id="rLimit" type="number" value="' + rules.daily_limit + '" ' + (isAdmin ? '' : 'disabled') + '></div>' +
-          '<div class="setrow"><div class="lab"><b>排除无电话客户</b><span>无号码不推荐</span></div><div class="toggle ' + (rules.exclude_no_phone ? 'on' : '') + '" id="rNoPhone" onclick="' + (isAdmin ? 'App.toggleRule(this)' : '') + '"></div></div>' +
-          '<div class="setrow"><div class="lab"><b>包含从未联系客户</b><span>无沟通记录者置顶</span></div><div class="toggle ' + (rules.include_never_contact ? 'on' : '') + '" id="rNever" onclick="' + (isAdmin ? 'App.toggleRule(this)' : '') + '"></div></div>' +
-          '<div class="setrow" style="border:0"><div class="lab"><b>排序策略</b><span>决定推荐顺序</span></div><select id="rOrder" ' + (isAdmin ? '' : 'disabled') + ' style="border:1px solid var(--line);border-radius:8px;padding:6px 8px"><option value="grade_then_days" ' + (rules.order === 'grade_then_days' ? 'selected' : '') + '>分级优先 → 间隔大</option><option value="days_then_grade" ' + (rules.order === 'days_then_grade' ? 'selected' : '') + '>间隔大优先</option></select></div>' +
-          (isAdmin ? '<button class="btn" style="width:100%;justify-content:center;margin-top:14px" onclick="App.saveRules()">保存推荐规则</button>' : '<div class="mini muted" style="margin-top:12px;text-align:center">如需调整规则请联系管理员</div>') +
+          '<div class="setrow"><div class="lab"><b>每日推荐上限</b><span>控制每日工作量</span></div><input class="num" id="rLimit" type="number" value="' + rules.daily_limit + '"></div>' +
+          '<div class="setrow"><div class="lab"><b>排除无电话客户</b><span>无号码不推荐</span></div><div class="toggle ' + (rules.exclude_no_phone ? 'on' : '') + '" id="rNoPhone" onclick="App.toggleRule(this)"></div></div>' +
+          '<div class="setrow"><div class="lab"><b>包含从未联系客户</b><span>无沟通记录者置顶</span></div><div class="toggle ' + (rules.include_never_contact ? 'on' : '') + '" id="rNever" onclick="App.toggleRule(this)"></div></div>' +
+          '<div class="setrow" style="border:0"><div class="lab"><b>排序策略</b><span>决定推荐顺序</span></div><select id="rOrder" style="border:1px solid var(--line);border-radius:8px;padding:6px 8px"><option value="grade_then_days" ' + (rules.order === 'grade_then_days' ? 'selected' : '') + '>分级优先 → 间隔大</option><option value="days_then_grade" ' + (rules.order === 'days_then_grade' ? 'selected' : '') + '>间隔大优先</option></select></div>' +
+          '<div style="display:flex;gap:8px;margin-top:14px"><button class="btn" style="flex:1;justify-content:center" onclick="App.saveRules()">保存推荐规则</button>' +
+          '<button class="btn ghost" onclick="App.resetRules()" title="删除本账号的规则覆盖，恢复系统默认">恢复默认</button></div>' +
           '<div class="mini muted" style="margin-top:10px;text-align:center" id="recCounters">候选 <b style="color:#2463eb">' + (d.total != null ? d.total : d.count) + '</b> · 今日推荐 <b style="color:#2463eb">' + d.count + '</b> 位</div>' +
         '</div></div>' +
         '<div class="card today-entry" role="button" tabindex="0" onclick="App.nav(\'today\')"><div class="card-b" style="display:flex;align-items:center;gap:12px;cursor:pointer;padding:14px 16px">' +
@@ -1136,7 +1137,12 @@
       include_never_contact: $('#rNever').classList.contains('on'),
       order: ($('#rOrder') ? $('#rOrder').value : ((state.recRules && state.recRules.order) || 'grade_then_days'))
     };
-    try { await api('/api/settings/recommend', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rules) }); toast('推荐规则已保存'); renderRecommend(); }
+    try { await api('/api/settings/recommend', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rules) }); toast('推荐规则已保存（仅对本账号生效）'); renderRecommend(); }
+    catch (e) { toast(e.message, 'err'); }
+  }
+  async function resetRules() {
+    if (!confirm('恢复默认推荐规则？\n将删除本账号保存的规则设置，回到系统默认（不影响其他账号）。')) return;
+    try { await api('/api/settings/recommend', { method: 'DELETE' }); toast('已恢复默认推荐规则'); renderRecommend(); }
     catch (e) { toast(e.message, 'err'); }
   }
 
@@ -1386,17 +1392,18 @@
       var stt = TD_STATUS[t.status] || TD_STATUS.waiting;
       var cname = t.customer_name || '—';
       var nameCell = t.customer_id
-        ? '<button class="link" onclick="App.gotoTodoCustomer(\'' + esc(t.customer_id) + '\')">' + esc(short(cname, 20)) + '</button>'
+        ? '<button class="link td-cust-name" onclick="App.gotoTodoCustomer(\'' + esc(t.customer_id) + '\')">' + esc(short(cname, 20)) + '</button>'
         : '<span>' + esc(short(cname, 20)) + '</span>';
       var due = esc(t.due_date || '—');
-      if (t.overdue) due = '<span class="ovd">' + due + ' · 逾期</span>';
+      if (t.due_state === 'overdue') due = '<span class="ovd">' + esc(t.due_date) + ' · 逾期</span>';
+      else if (t.due_state === 'today') due = '<span class="due-now">' + esc(t.due_date) + ' · 今天到期</span>';
       var opt = ['waiting', 'doing', 'done'].map(function (k) { return '<option value="' + k + '" ' + (t.status === k ? 'selected' : '') + '>' + TD_STATUS[k][0] + '</option>'; }).join('');
-      return '<tr class="td-row" id="tdrow-' + t.todo_id + '">' +
+      return '<tr class="td-row' + (t.due_state ? ' due-row' : '') + '" id="tdrow-' + t.todo_id + '">' +
         '<td class="idx"><input type="checkbox" class="td-check" data-id="' + t.todo_id + '" ' + (state.todos.sel[t.todo_id] ? 'checked' : '') + ' onchange="App.todoSel(this)"></td>' +
         '<td class="idx">' + (i + 1) + '</td>' +
         '<td>' + nameCell + '</td>' +
-        '<td><span class="cell-strong">' + esc(short(t.customer_unit || '—', 26)) + '</span></td>' +
-        '<td><span class="cell-strong">' + esc(t.customer_phone || '—') + '</span></td>' +
+        '<td><span class="td-cust-sub">' + esc(short(t.customer_unit || '—', 26)) + '</span></td>' +
+        '<td><span class="td-cust-sub">' + esc(t.customer_phone || '—') + '</span></td>' +
         '<td class="nowrap mini">' + esc(dt(t.created_at)) + '</td>' +
         '<td class="nowrap">' + due + '</td>' +
         '<td><select class="td-status ' + stt[1] + '" onchange="App.todoSetStatus(' + t.todo_id + ', this.value)">' + opt + '</select></td>' +
@@ -1427,12 +1434,19 @@
     } catch (e) { var tb0 = $('#todoTable'); if (tb0) tb0.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
     state.todoItems = d.items || [];
     var badge = $('#todoBadge');
-    if (badge) { var tn = d.today_count || 0; badge.textContent = tn > 99 ? '99+' : tn; badge.classList.toggle('hidden', !tn); }
+    if (badge) {
+      var bn = d.due_count != null ? d.due_count : (d.today_count || 0);
+      badge.textContent = bn > 99 ? '99+' : bn;
+      badge.title = '到期未完结待办 ' + bn + ' 条（今日 ' + (d.today_count || 0) + ' · 逾期 ' + (d.overdue_count || 0) + '）';
+      badge.classList.toggle('hidden', bn === 0);
+    }
     var meta = $('#todoMeta');
     if (meta) {
       var c = d.counts || {};
       var scopes = { day: '今日', week: '本周', month: '本月', all: '全部' };
-      meta.innerHTML = '<b style="color:#28374a">共 ' + (d.items || []).length + ' 条待办</b><span>· ' + scopes[st.scope] + '范围 · 等待 ' + (c.waiting || 0) + ' / 办理中 ' + (c.doing || 0) + ' / 已完结 ' + (c.done || 0) + ' · 今日待办 ' + (d.today_count || 0) + ' 条' + (d.readonly ? ' · <b style="color:#f79009">只读视图</b>' : '') + '</span>';
+      meta.innerHTML = '<b style="color:#28374a">共 ' + (d.items || []).length + ' 条待办</b><span>· ' + scopes[st.scope] + '范围 · 等待 ' + (c.waiting || 0) + ' / 办理中 ' + (c.doing || 0) + ' / 已完结 ' + (c.done || 0) + ' · 今日待办 ' + (d.today_count || 0) + ' 条' +
+        ' · <b style="color:#e5484d">已到期待办 ' + (d.due_count || 0) + ' 条</b>' + ((d.overdue_count || 0) ? '（逾期 ' + d.overdue_count + '）' : '') +
+        (d.readonly ? ' · <b style="color:#f79009">只读视图</b>' : '') + '</span>';
     }
     var tbl = $('#todoTable');
     if (tbl) {
@@ -1686,7 +1700,7 @@
     try { rr = await api('/api/settings/recommend'); } catch (e) { body.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
     var r = rr.rules;
     window.__recGrades = (r.include_grades || []).slice();
-    body.innerHTML = '<div class="grid2"><div class="card"><div class="card-h"><b>推荐规则</b><span class="sub">影响每日推荐</span></div><div class="card-b">' +
+    body.innerHTML = '<div class="grid2"><div class="card"><div class="card-h"><b>推荐规则</b><span class="sub">仅对当前账号生效</span></div><div class="card-b">' +
       '<div class="setrow"><div class="lab"><b>距最后沟通 ≥ 天数</b></div><input class="num" id="rDays" type="number" value="' + r.last_contact_days + '"></div>' +
       '<div class="setrow"><div class="lab"><b>包含分级</b></div><div class="chips">' + ['A', 'B', 'C', 'D'].map(function (g) { return '<span class="chip ' + ((r.include_grades || []).indexOf(g) >= 0 ? 'on' : '') + '" data-g="' + g + '" onclick="App.pickRuleGrade(this)">' + g + '</span>'; }).join('') + '</div></div>' +
       '<div class="setrow"><div class="lab"><b>每日上限</b></div><input class="num" id="rLimit" type="number" value="' + r.daily_limit + '"></div>' +
@@ -1914,7 +1928,7 @@
     openAddComm: openAddComm, saveComm: saveComm, pickGrade: pickGrade, editComm: editComm, updateComm: updateComm, deleteComm: deleteComm,
     toggleCustomer: toggleCustomer, reloadCurrent: reloadCurrent, toggleColPanel: toggleColPanel, setCol: setCol, resetCols: resetCols, editField: editField, editCommInline: editCommInline, editCommDate: editCommDate, editRound: editRound, editContactResult: editContactResult, editGrade: editGrade, saveGrade: saveGrade, editTags: editTags, saveTags: saveTags, copyCustomer: copyCustomer, rowToggle: rowToggle,
     uploadAttach: uploadAttach, deleteAttach: deleteAttach, exportComms: exportComms, exportCustomerComms: exportCustomerComms,
-    pickRuleGrade: pickRuleGrade, toggleRule: toggleRule, saveRules: saveRules,
+    pickRuleGrade: pickRuleGrade, toggleRule: toggleRule, saveRules: saveRules, resetRules: resetRules,
     onFilePick: onFilePick, previewImport: previewImport, impReset: impReset, impPickName: impPickName, doImport: doImport, doExport: doExport, pickExp: pickExp, deleteBatch: deleteBatch,
     adminTab: adminTab, editAdminField: editAdminField, addTag: addTag, saveTag: saveTag, delTag: delTag, addUser: addUser, saveUser: saveUser, editUser: editUser, updateUser: updateUser, resetPwd: resetPwd, toggleUser: toggleUser, delUser: delUser, deleteBatch2: deleteBatch2,
     closeModal: closeModal, openBatchDeleteModal: openBatchDeleteModal, confirmDeleteBatch: confirmDeleteBatch, createBackup: createBackup, deleteBackup: deleteBackup, closeTab: closeTab, exportContacted: exportContacted, loadSideStats: loadSideStats,
@@ -1952,7 +1966,7 @@
     loadTodoBadge();
     loadSideStats();
     startAutoRefresh();
-    setInterval(function () { if (!document.hidden) loadSideStats(); }, 30000);
+    setInterval(function () { if (!document.hidden) { loadSideStats(); loadTodoBadge(); } }, 30000);
     killAutocomplete();
     new MutationObserver(function (ms) { ms.forEach(function () { killAutocomplete(); }); })
       .observe(document.getElementById('modalRoot') || document.body, { childList: true, subtree: true });
