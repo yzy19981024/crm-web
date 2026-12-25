@@ -78,6 +78,7 @@
   /* 视图已渲染过：再次进入一律走静默 patch，避免整页“加载中…”闪白 */
   function enterView(el, silent) {
     if (!el) return !!silent;
+    if (silent === 'force') return false;   /* force：强制整页重建（重置筛选/规则等需要同步工具栏状态的场景） */
     return !!silent || el.dataset.rendered === '1';
   }
   function _rowsFromHtml(html) {
@@ -505,16 +506,18 @@
     return '';
   }
   function toggleColPanel(panelId) { var p = $('#' + (panelId || 'colPanel')); if (p) p.classList.toggle('hidden'); }
-  function setCol(k, v) { state.cols[k] = v; saveCols(); if ($('#recTable')) renderRecommendTable(); else loadCustomers(); }
-  function resetCols() { state.cols = defaultCols(); saveCols(); renderCustomers(); }
+  function setCol(k, v) { state.cols[k] = v; saveCols(); if ($('#recTable')) renderRecommendTable(); else loadCustomers(true); }
+  function resetCols() { state.cols = defaultCols(); saveCols(); renderCustomers('force'); }
 
   /* ---------------- 客户列表 ---------------- */
   async function renderCustomers(silent) {
     var el = $('#view-customers');
+    var force = silent === 'force';
     /* 已渲染过：只静默刷新表格，不重建工具栏、不闪“加载中” */
-    if (!silent && enterView(el)) { loadCustomers(true); return; }
+    if (!force && !silent && enterView(el)) { loadCustomers(true); return; }
+    if (force) silent = false;
     el.dataset.rendered = '1';
-    if (!silent) el.innerHTML = '<div class="empty">加载中…</div>';
+    if (!silent && !force) el.innerHTML = '<div class="empty">加载中…</div>';
     if (!state.cols) state.cols = loadCols();
     if (!state.meta) { try { state.meta = await api('/api/customers/meta'); } catch (e) { state.meta = { provinces: [], cities: [], sources: [], grades: {} }; } }
     var m = state.meta, f = state.filters;
@@ -550,8 +553,8 @@
       '<div class="result-meta" id="custMeta"></div>' +
       '<div class="card"><div class="card-b" style="padding:0" id="custTable"><div class="empty">加载中…</div></div><div class="pager" id="custPager"></div></div>', silent);
     if (f.keyword && !silent) $('#custSearch').value = f.keyword;
-    $('#custSearch').addEventListener('keydown', function (e) { if (e.key === 'Enter') { state.filters.keyword = this.value.trim(); state.page = 1; loadCustomers(); } });
-    loadCustomers();
+    $('#custSearch').addEventListener('keydown', function (e) { if (e.key === 'Enter') { state.filters.keyword = this.value.trim(); state.page = 1; loadCustomers(true); } });
+    loadCustomers(force ? true : silent);
   }
 
   function buildFilterQuery() { return qs(Object.assign({}, state.filters, { page: state.page, size: state.size })); }
@@ -614,18 +617,18 @@
     f.comm_max = ($('#fMax') || {}).value || '';
     f.sort = ($('#fSort') || {}).value || 'grade';
     f.keyword = ($('#custSearch') || {}).value || '';
-    state.page = 1; loadCustomers();
+    state.page = 1; loadCustomers(true);
   }
   function resetFilters() {
     state.filters = { keyword: '', province: '', city: '', source: '', data_source: '', grades: [], date_from: '', date_to: '', comm_min: '', comm_max: '', sort: 'grade' };
-    state.page = 1; renderCustomers();
+    state.page = 1; renderCustomers('force');
   }
   function toggleGrade(g, el) {
     var arr = state.filters.grades, i = arr.indexOf(g);
     if (i >= 0) arr.splice(i, 1); else arr.push(g);
-    el.classList.toggle('on'); state.page = 1; loadCustomers();
+    el.classList.toggle('on'); state.page = 1; loadCustomers(true);
   }
-  function gotoPage(p) { state.page = p; loadCustomers(); }
+  function gotoPage(p) { state.page = p; loadCustomers(true); }
   function globalSearch(e) { e.preventDefault(); state.filters.keyword = $('#globalSearch').value.trim(); state.page = 1; nav('customers'); }
 
   /* ---------------- 客户详情 ---------------- */
@@ -1071,10 +1074,11 @@
   /* ---------------- 每日推荐 ---------------- */
   async function renderRecommend(silent) {
     var el = $('#view-recommend');
-    silent = enterView(el, silent);
+    var force = silent === 'force';
+    if (force) silent = false; else silent = enterView(el, silent);
     el.dataset.rendered = '1';
     if (!state.cols) state.cols = loadCols();
-    if (!silent) el.innerHTML = '<div class="empty">加载中…</div>';
+    if (!silent && !force) el.innerHTML = '<div class="empty">加载中…</div>';
     var d, rr;
     try { d = await api('/api/recommend'); rr = await api('/api/settings/recommend'); } catch (e) { el.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
     state.recRules = rr.rules; state.recItems = d.items; state.recTotal = (d.total != null ? d.total : d.count);
@@ -1154,7 +1158,7 @@
   }
   async function resetRules() {
     if (!confirm('恢复默认推荐规则？\n将删除本账号保存的规则设置，回到系统默认（不影响其他账号）。')) return;
-    try { await api('/api/settings/recommend', { method: 'DELETE' }); toast('已恢复默认推荐规则'); renderRecommend(); }
+    try { await api('/api/settings/recommend', { method: 'DELETE' }); toast('已恢复默认推荐规则'); renderRecommend('force'); }
     catch (e) { toast(e.message, 'err'); }
   }
 
@@ -1378,6 +1382,17 @@
   /* ---------------- 待办 ---------------- */
   var TD_STATUS = { waiting: ['等待', 'wait'], doing: ['办理中', 'doing'], done: ['已完结', 'done'] };
 
+  function todoFilterBarHtml() {
+    var st = state.todos;
+    return '<span class="flabel">时间范围</span><span class="chips">' +
+        [['day', '按日'], ['week', '按周'], ['month', '按月'], ['all', '全部']].map(function (x) {
+          return '<span class="chip ' + (st.scope === x[0] ? 'on' : '') + '" onclick="App.todoScope(\'' + x[0] + '\')">' + x[1] + '</span>';
+        }).join('') + '</span>' +
+        '<span class="flabel" style="margin-left:14px">办理状态</span><span class="chips">' +
+        [['', '全部'], ['waiting', '等待'], ['doing', '办理中'], ['done', '已完结']].map(function (x) {
+          return '<span class="chip ' + (st.status === x[0] ? 'on' : '') + '" onclick="App.todoStatus(\'' + x[0] + '\')">' + x[1] + '</span>';
+        }).join('') + '</span>';
+  }
   function todoShell() {
     var st = state.todos;
     return '<div class="card" style="margin-bottom:14px"><div class="card-b td-toolbar">' +
@@ -1385,14 +1400,7 @@
         '<input id="todoSearch" placeholder="搜索待办内容 / 客户名称 / 单位 / 电话" value="' + esc(st.q) + '"><kbd>Enter</kbd></div>' +
         '<div style="display:flex;gap:8px;margin-left:auto"><button class="btn sm" onclick="App.todoNew()">＋ 新建待办</button>' +
         '<button class="btn ghost sm" onclick="App.todoExport()">导出表格</button></div></div>' +
-      '<div class="td-filters"><span class="flabel">时间范围</span><span class="chips">' +
-        [['day', '按日'], ['week', '按周'], ['month', '按月'], ['all', '全部']].map(function (x) {
-          return '<span class="chip ' + (st.scope === x[0] ? 'on' : '') + '" onclick="App.todoScope(\'' + x[0] + '\')">' + x[1] + '</span>';
-        }).join('') + '</span>' +
-        '<span class="flabel" style="margin-left:14px">办理状态</span><span class="chips">' +
-        [['', '全部'], ['waiting', '等待'], ['doing', '办理中'], ['done', '已完结']].map(function (x) {
-          return '<span class="chip ' + (st.status === x[0] ? 'on' : '') + '" onclick="App.todoStatus(\'' + x[0] + '\')">' + x[1] + '</span>';
-        }).join('') + '</span></div></div></div>' +
+      '<div class="td-filters">' + todoFilterBarHtml() + '</div></div></div>' +
       '<div class="result-meta" id="todoMeta"></div>' +
       '<div class="td-bulk hidden" id="tdBulk"></div>' +
       '<div class="card"><div class="card-b" style="padding:0" id="todoTable"><div class="empty">加载中…</div></div></div>';
@@ -1444,6 +1452,8 @@
       ini.addEventListener('keydown', function (e) { if (e.key === 'Enter') { state.todos.q = this.value.trim(); state.todos.sel = {}; renderTodos(); } });
     }
     var st = state.todos;
+    var fb = $('#view-todos .td-filters');
+    if (fb) fb.innerHTML = todoFilterBarHtml();
     var d;
     try {
       d = await api('/api/todos?' + qs({ scope: st.scope, status: st.status, q: st.q, size: 1000 }));
