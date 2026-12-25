@@ -71,8 +71,7 @@ def list_todos(scope: str = "all", status: str = "", q: str = "", owner: str = "
                        c.last_communication_date, c.grade
                 FROM todos t LEFT JOIN customers c ON c.customer_id=t.customer_id
                 WHERE 1=1{sql}
-                ORDER BY CASE t.status WHEN 'waiting' THEN 0 WHEN 'doing' THEN 1 ELSE 2 END,
-                         t.due_date ASC, t.todo_id DESC
+                ORDER BY t.due_date ASC, t.todo_id ASC
                 LIMIT ?""", args + [size]).fetchall()]
         today_iso = date.today().isoformat()
         for it in items:
@@ -112,6 +111,7 @@ def list_todos(scope: str = "all", status: str = "", q: str = "", owner: str = "
 
 
 def _validate(data):
+    todo_title = (data.get("todo_title") or "").strip()[:60] or None
     title = (data.get("title") or "").strip()
     if not title:
         raise HTTPException(status_code=400, detail="待办事项内容必填")
@@ -122,12 +122,12 @@ def _validate(data):
         prio = int(data.get("priority") or 0)
     except Exception:
         prio = 0
-    return title, due, status, prio
+    return todo_title, title, due, status, prio
 
 
 @router.post("/todos")
 def create_todo(data: dict, owner: str = "", user=Depends(get_current_user)):
-    title, due, status, prio = _validate(data)
+    todo_title, title, due, status, prio = _validate(data)
     with db() as conn:
         su = view_user(conn, user, owner)
         cid = (data.get("customer_id") or "").strip() or None
@@ -138,10 +138,10 @@ def create_todo(data: dict, owner: str = "", user=Depends(get_current_user)):
             cunit = cust.get("customer_unit") or ""
             cphone = cust.get("phone_raw") or ""
         cur = conn.execute(
-            """INSERT INTO todos(title,customer_id,customer_name,customer_unit,customer_phone,due_date,status,
+            """INSERT INTO todos(todo_title,title,customer_id,customer_name,customer_unit,customer_phone,due_date,status,
                                  priority,remark,owner_user_id,created_by)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-            (title, cid, cname, cunit, cphone, due, status, prio, (data.get("remark") or "").strip() or None,
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (todo_title, title, cid, cname, cunit, cphone, due, status, prio, (data.get("remark") or "").strip() or None,
              su["user_id"], user["user_id"]))
         log_action(conn, user["user_id"], "新增待办", "todos", cur.lastrowid, title)
     return {"ok": True, "todo_id": cur.lastrowid}
@@ -157,6 +157,8 @@ def update_todo(todo_id: int, data: dict, owner: str = "", user=Depends(get_curr
             raise HTTPException(status_code=404, detail="待办不存在")
         todo = dict(row)
         fields, vals = [], []
+        if "todo_title" in data:
+            fields.append("todo_title=?"); vals.append((data.get("todo_title") or "").strip()[:60] or None)
         if "title" in data:
             title = (data.get("title") or "").strip()
             if not title:
@@ -258,8 +260,8 @@ def export_todos(scope: str = "all", status: str = "", q: str = "", ids: str = "
                     WHERE 1=1{sql} ORDER BY t.due_date, t.todo_id""", args).fetchall()]
     wb = Workbook(); ws = wb.active; ws.title = "待办清单"
     today_iso = date.today().isoformat()
-    cols = ["序号", "客户名称", "客户单位", "客户联系方式", "新建时间", "待办时间", "到期提示",
-            "办理状态", "待办事项内容"]
+    cols = ["序号", "客户名称", "客户单位", "客户联系方式", "待办标题", "新建时间", "待办时间",
+            "到期提示", "办理状态", "待办事项内容"]
     _write_header(ws, cols)
     for i, t in enumerate(items, start=1):
         due = t.get("due_date") or ""
@@ -273,9 +275,9 @@ def export_todos(scope: str = "all", status: str = "", q: str = "", ids: str = "
         else:
             due_tip = ""
         ws.append([i, t.get("customer_name") or "", t.get("live_unit") or t.get("customer_unit") or "",
-                   t.get("live_phone") or t.get("customer_phone") or "", t.get("created_at") or "",
-                   due, due_tip, STATUS_LABEL.get(t.get("status"), t.get("status")),
-                   t.get("title") or ""])
+                   t.get("live_phone") or t.get("customer_phone") or "", t.get("todo_title") or "",
+                   t.get("created_at") or "", due, due_tip,
+                   STATUS_LABEL.get(t.get("status"), t.get("status")), t.get("title") or ""])
     _autosize(ws)
     buf = io.BytesIO(); wb.save(buf)
     name = f"待办清单_{date.today().isoformat()}.xlsx"

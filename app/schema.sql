@@ -218,6 +218,7 @@ CREATE TABLE IF NOT EXISTS todos (
     customer_name  TEXT,                              -- 快照（客户被删也保留）
     customer_unit  TEXT,
     customer_phone TEXT,
+    todo_title     TEXT,                              -- 待办标题（简短路标，显示在客户名称下方）
     due_date       TEXT NOT NULL,                     -- 待办时间 YYYY-MM-DD
     status         TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','doing','done')),
     priority       INTEGER NOT NULL DEFAULT 0,        -- 0 普通 1 重要 2 紧急

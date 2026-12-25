@@ -152,14 +152,20 @@ try:
     check(c == 200 and d["total"] >= 1, f"关键词搜索 total={d.get('total')}")
 
     print("== 管理员：待办 ==")
-    c, d = call(ADMIN, "/api/todos", "POST", {"title": "冒烟测试待办", "customer_id": cid,
-                                             "due_date": "2026-12-24"})
+    c, d = call(ADMIN, "/api/todos", "POST", {"title": "冒烟测试待办", "todo_title": "冒烟标题",
+                                             "customer_id": cid, "due_date": "2026-12-24"})
     todo_id = d.get("todo_id") if c == 200 else None
     if todo_id:
         CREATED_TODOS.append(todo_id)
     check(bool(todo_id), f"新建待办 #{todo_id}")
     c, d = call(ADMIN, "/api/todos?scope=all")
-    check(c == 200 and any(t.get("todo_id") == todo_id for t in d.get("items", [])), "待办列表包含新待办")
+    t0 = next((t for t in d.get("items", []) if t.get("todo_id") == todo_id), None)
+    check(c == 200 and bool(t0), "待办列表包含新待办")
+    check(bool(t0 and t0.get("todo_title") == "冒烟标题"), f"待办标题落库 todo_title={t0 and t0.get('todo_title')}")
+    c, d = call(ADMIN, f"/api/todos/{todo_id}", "PUT", {"todo_title": "冒烟标题-改"})
+    c, d = call(ADMIN, "/api/todos?scope=all&size=2000")
+    t1 = next((t for t in d.get("items", []) if t.get("todo_id") == todo_id), None)
+    check(bool(t1 and t1.get("todo_title") == "冒烟标题-改"), "待办标题可修改")
     c, d = call(ADMIN, f"/api/todos/{todo_id}", "PUT", {"status": "doing"})
     check(c == 200, "待办改办理中")
     c, d = call(ADMIN, "/api/todos/export?scope=all", raw=True)
@@ -176,6 +182,18 @@ try:
           f"到期待办标记 due_state={due_item and due_item.get('due_state')}")
     check(c == 200 and (d.get("due_count") or 0) >= 1 and (d.get("overdue_count") or 0) >= 1,
           f"到期统计 due={d.get('due_count')} overdue={d.get('overdue_count')}")
+
+    # 排序：按待办时间升序（逾期/即将到期在前，时间越远越靠后）
+    c, d = call(ADMIN, "/api/todos", "POST", {"title": "冒烟测试待办-远期",
+                                             "due_date": (date.today() + timedelta(days=60)).isoformat()})
+    far_id = d.get("todo_id") if c == 200 else None
+    if far_id:
+        CREATED_TODOS.append(far_id)
+    c, d = call(ADMIN, "/api/todos?scope=all&size=2000")
+    order = [t.get("todo_id") for t in d.get("items", [])]
+    if due_id and far_id and due_id in order and far_id in order:
+        check(order.index(due_id) < order.index(far_id),
+              f"待办按时间排序（已到期 #{due_id} 在远期 #{far_id} 之前）")
 
     print("== 管理员：导出 / 模板 / 管理 ==")
     c, d = call(ADMIN, "/api/export?scope=all", raw=True)

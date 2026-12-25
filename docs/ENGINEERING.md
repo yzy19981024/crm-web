@@ -201,5 +201,6 @@ ssh ... "journalctl -u crm-web -n 30 --no-pager"                     # 见「启
 |---|---|
 | 2026-12-24 | 建立本规范；新增启动自检 `app/selfcheck.py`、`tools/check_all.sh`、重构 `tests/smoke.py` |
 | 2026-12-24 | 新增 **[交接文档 HANDOVER.md](HANDOVER.md)**（系统运转/数据/上线/踩坑）；新增 `scripts/deploy.sh` 一键部署；更新服务器状态文档 |
+| 2026-12-25 | 待办新增 `todo_title` 待办标题（客户名称下方小字条、弹窗填写、导出列「待办标题」）；待办列表排序改为纯 `due_date ASC`（到期的在上、时间长的在下） |
 | 2026-12-25 | 按需求变更**取消订单跟进模块**：其历史数据用 `tools/merge_orders_into_todos.py` 幂等合并进「待办」后删表；代码/接口/前端入口全部回退到 2026-12-24 版本（待办功能保持不变） |
 | 2026-12-24 | 推荐规则改为**按账号独立**（`app_settings` key `recommend.rules.user.<uid>`，未自定义回退 `recommend.rules`）；新增 `DELETE /api/settings/recommend` 恢复默认；快照按 `user_id` 隔离。待办增加**到期提醒**（`due_state`/`due_days`/`due_count`/`overdue_count`，侧栏红点=今天+已到期，表格逾期红字）。冒烟补两项回归 |

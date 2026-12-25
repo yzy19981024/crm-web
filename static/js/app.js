@@ -1394,6 +1394,8 @@
       var nameCell = t.customer_id
         ? '<button class="link td-cust-name" onclick="App.gotoTodoCustomer(\'' + esc(t.customer_id) + '\')">' + esc(short(cname, 20)) + '</button>'
         : '<span>' + esc(short(cname, 20)) + '</span>';
+      var ttl = (t.todo_title || '').trim();
+      var titleLine = ttl ? '<div class="td-sub-title" title="' + esc(ttl) + '">' + esc(short(ttl, 24)) + '</div>' : '';
       var due = esc(t.due_date || '—');
       if (t.due_state === 'overdue') due = '<span class="ovd">' + esc(t.due_date) + ' · 逾期</span>';
       else if (t.due_state === 'today') due = '<span class="due-now">' + esc(t.due_date) + ' · 今天到期</span>';
@@ -1401,7 +1403,7 @@
       return '<tr class="td-row' + (t.due_state ? ' due-row' : '') + '" id="tdrow-' + t.todo_id + '">' +
         '<td class="idx"><input type="checkbox" class="td-check" data-id="' + t.todo_id + '" ' + (state.todos.sel[t.todo_id] ? 'checked' : '') + ' onchange="App.todoSel(this)"></td>' +
         '<td class="idx">' + (i + 1) + '</td>' +
-        '<td>' + nameCell + '</td>' +
+        '<td>' + nameCell + titleLine + '</td>' +
         '<td><span class="td-cust-sub">' + esc(short(t.customer_unit || '—', 26)) + '</span></td>' +
         '<td><span class="td-cust-sub">' + esc(t.customer_phone || '—') + '</span></td>' +
         '<td class="nowrap mini">' + esc(dt(t.created_at)) + '</td>' +
@@ -1533,6 +1535,7 @@
         '<div class="mfld"><label>客户联系方式</label><input id="tdPhone" value="' + esc(it.customer_phone || '') + '"></div>' +
         '<div class="mfld"><label>待办时间</label><input type="date" id="tdDue" value="' + esc(it.due_date || today) + '"></div>' +
         '<div class="mfld"><label>办理状态</label><select id="tdState">' + ['waiting', 'doing', 'done'].map(function (k) { return '<option value="' + k + '" ' + ((it.status || 'waiting') === k ? 'selected' : '') + '>' + TD_STATUS[k][0] + '</option>'; }).join('') + '</select></div>' +
+        '<div class="mfld full"><label>待办标题</label><input id="tdShort" maxlength="60" value="' + esc(it.todo_title || '') + '" placeholder="短标题，显示在客户名称下方；可留空"></div>' +
         '<div class="mfld full"><label>待办事项内容 <span class="req">*</span></label><textarea id="tdTitle" rows="3" placeholder="例如：回访确认报价单是否收到">' + esc(it.title || '') + '</textarea></div>' +
       '</div><div class="modal-f"><button type="button" class="btn ghost" onclick="App.closeModal()">取消</button><button type="submit" class="btn">保存待办</button></div></form>');
     if (it.customer_id) _tdCust = { customer_id: it.customer_id };
@@ -1548,6 +1551,7 @@
     var title = ($('#tdTitle') || {}).value || '';
     if (!title.trim()) return toast('请填写待办事项内容', 'err');
     var payload = {
+      todo_title: (($('#tdShort') || {}).value || '').trim(),
       title: title.trim(),
       customer_id: (_tdCust && _tdCust.customer_id) || '',
       customer_name: ($('#tdName') || {}).value || '',

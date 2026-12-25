@@ -39,6 +39,9 @@ def init_db():
         # 回填已知初始账号的明文（仅在为空时）
         conn.execute("UPDATE users SET password_plain='Crm@2026!Init' WHERE username='admin' AND (password_plain IS NULL OR password_plain='')")
         conn.execute("UPDATE users SET password_plain='sales123' WHERE username LIKE 'sales%' AND (password_plain IS NULL OR password_plain='')")
+        tcols = [r[1] for r in conn.execute("PRAGMA table_info(todos)")]
+        if "todo_title" not in tcols:
+            conn.execute("ALTER TABLE todos ADD COLUMN todo_title TEXT")
         ccols = [r[1] for r in conn.execute("PRAGMA table_info(customers)")]
         if "other_info" not in ccols:
             conn.execute("ALTER TABLE customers ADD COLUMN other_info TEXT")

@@ -98,7 +98,7 @@ crm_app/
 | `grade_changes` | 分级变更流水 | 统计报表「当日/当月分级升降」数据来源 |
 | `import_batches` / `source_records` | 导入批次 / 溯源 | 批次计数 inserted/updated/skipped；删除批次=客户归档 |
 | `communication_attachments` | 沟通附件 | 文件落 `data/uploads/attachments/` |
-| `todos` | 待办 | `status=waiting\|doing\|done`；`due_date`；冗余客户名/单位/电话；`owner_user_id` |
+| `todos` | 待办 | `status=waiting\|doing\|done`；`due_date`；冗余客户名/单位/电话；`owner_user_id`；`todo_title` 待办标题（显示在客户名称下方，可空；老数据为 NULL） |
 | `app_settings` | 配置 | `recommend.rules`（系统默认规则）、`recommend.rules.user.<uid>`（某账号自定义规则，未自定义回退默认） |
 | `recommend_snapshots` | 每日推荐快照 | `(snapshot_date,user_id,customer_id,rank,rules_hash)`；当天名单冻结、不递补 |
 | `export_counters` | 导出流水号 | 键如 `2026-12-24|客户沟通记录`，用于 `（1）（2）…` 命名 |
@@ -318,6 +318,7 @@ PYTHON=<python> tools/check_all.sh # 指定解释器（本机默认 python3 可�
 
 | 日期 | 提交 | 内容 |
 |---|---|---|
+| 2026-12-25 | 见 `git log` | 待办新增 `todo_title`（客户名称下方显示，导出含「待办标题」列，编辑弹窗可填）；列表默认按 `due_date` 升序（逾期/即将到期在前，时间越远越靠后，不再按状态分组） |
 | 2026-12-25 | 见 `git log` | 按需求变更取消订单跟进模块；历史数据合并进待办（`tools/merge_orders_into_todos.py`） |
 | 2026-12-24 | `eedf5ec` | 推荐规则按账号独立 + 恢复默认；待办到期提醒/侧栏红点 |
 | 2026-12-24 | `82820cf` | 启动自检 `app/selfcheck.py`、`tools/check_all.sh`、`docs/ENGINEERING.md`、`AGENTS.md` |
