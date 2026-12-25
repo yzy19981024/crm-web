@@ -75,6 +75,11 @@
     if (!silent || !el.children.length) { el.innerHTML = html; return; }
     patchChildren(el, html);
   }
+  /* 视图已渲染过：再次进入一律走静默 patch，避免整页“加载中…”闪白 */
+  function enterView(el, silent) {
+    if (!el) return !!silent;
+    return !!silent || el.dataset.rendered === '1';
+  }
   function _rowsFromHtml(html) {
     var tb = document.createElement('tbody');
     var t = document.createElement('table');
@@ -382,6 +387,8 @@
   async function renderDashboard(silent) {
     loadSideStats();
     var el = $('#view-dashboard');
+    silent = enterView(el, silent);
+    el.dataset.rendered = '1';
     if (!silent) el.innerHTML = '<div class="empty">加载中…</div>';
     var d;
     try { d = await api('/api/dashboard'); } catch (e) { el.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
@@ -504,6 +511,9 @@
   /* ---------------- 客户列表 ---------------- */
   async function renderCustomers(silent) {
     var el = $('#view-customers');
+    /* 已渲染过：只静默刷新表格，不重建工具栏、不闪“加载中” */
+    if (!silent && enterView(el)) { loadCustomers(true); return; }
+    el.dataset.rendered = '1';
     if (!silent) el.innerHTML = '<div class="empty">加载中…</div>';
     if (!state.cols) state.cols = loadCols();
     if (!state.meta) { try { state.meta = await api('/api/customers/meta'); } catch (e) { state.meta = { provinces: [], cities: [], sources: [], grades: {} }; } }
@@ -1061,6 +1071,8 @@
   /* ---------------- 每日推荐 ---------------- */
   async function renderRecommend(silent) {
     var el = $('#view-recommend');
+    silent = enterView(el, silent);
+    el.dataset.rendered = '1';
     if (!state.cols) state.cols = loadCols();
     if (!silent) el.innerHTML = '<div class="empty">加载中…</div>';
     var d, rr;
@@ -1423,6 +1435,8 @@
 
   async function renderTodos(silent) {
     var el = $('#view-todos'); if (!el) return;
+    silent = enterView(el, silent);
+    el.dataset.rendered = '1';
     if (!el.children.length) el.innerHTML = todoShell();
     var ini = $('#todoSearch');
     if (ini && !ini.dataset.bound) {
@@ -1815,6 +1829,8 @@
   /* ---------------- 今日联系客户（每日推荐页入口） ---------------- */
   async function renderToday(silent) {
     var el = $('#view-today'); if (!el) return;
+    silent = enterView(el, silent);
+    el.dataset.rendered = '1';
     if (!silent) el.innerHTML = '<div class="empty">加载中…</div>';
     var d;
     try { d = await api('/api/reports/contacted-today'); } catch (e) { el.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
@@ -1849,6 +1865,8 @@
 
   async function renderReports(silent) {
     var el = $('#view-reports');
+    silent = enterView(el, silent);
+    el.dataset.rendered = '1';
     if (!silent) el.innerHTML = '<div class="empty">加载中…</div>';
     var d;
     try { d = await api('/api/reports'); } catch (e) { el.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
