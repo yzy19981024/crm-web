@@ -8,7 +8,7 @@
 
 ## 1. 系统是什么
 
-**客户电联辅助系统（CRM）**：给销售/客服按账号管理客户与电话沟通记录，提供每日推荐跟进名单、待办提醒、统计报表、Excel 导入导出、附件、多账号数据隔离。
+**客户电联辅助系统（CRM）**：给销售/客服按账号管理客户与电话沟通记录，提供每日推荐跟进名单、待办与订单跟进提醒、统计报表、Excel 导入导出、附件、多账号数据隔离。
 
 - 技术栈：**Python 3.11 + FastAPI + SQLite + Jinja2 + 原生 HTML/CSS/JS**（无前端构建、无 Node）
 - 单进程单 worker 运行（SQLite 写并发有限，**不要加 `--workers`**）
@@ -25,7 +25,7 @@
 | 最近提交 | `eedf5ec`（规则按账号独立 + 待办到期提醒） |
 | 生产客户（active） | **3447**：admin(1) 1610 / 19153188295(4) 212 / admin2(5) 1625 |
 | 沟通记录 | 4839 |
-| 待办 | 2（生产用户真实数据） |
+| 待办 / 订单跟进 | 以页面为准（两模块数据完全独立） |
 | 导入批次 | 3 |
 | DB 大小 | 约 5.2 MB |
 | 附件 | 0 |
@@ -70,7 +70,7 @@ crm_app/
 │  ├─ selfcheck.py         # 启动自检（未定义全局名/导入/路由重复或不可调用）→ 有问题拒绝启动
 │  ├─ schema.sql           # 全部建表语句（新增表用 CREATE TABLE IF NOT EXISTS 即自动迁移）
 │  ├─ routers.py           # 汇总注册各 APIRouter
-│  ├─ routes/              # 接口层：auth/customers/dashboard/reports/recommend/todos/imports/exports/attachments/tags/admin/backup
+│  ├─ routes/              # 接口层：auth/customers/dashboard/reports/recommend/todos（含订单跟进）/imports/exports/attachments/tags/admin/backup
 │  ├─ services/            # 业务层：customer_service(查询/统计重算)/recommend_service(规则+快照)/excel_service(解析导出)/backup_service(自动备份)
 │  ├─ templates/           # Jinja2：app.html(单页应用骨架) / login.html
 │  └─ static/              # css/app.css、js/app.js（全部前端逻辑，约 2000 行）
@@ -99,6 +99,7 @@ crm_app/
 | `import_batches` / `source_records` | 导入批次 / 溯源 | 批次计数 inserted/updated/skipped；删除批次=客户归档 |
 | `communication_attachments` | 沟通附件 | 文件落 `data/uploads/attachments/` |
 | `todos` | 待办 | `status=waiting\|doing\|done`；`due_date`；冗余客户名/单位/电话；`owner_user_id` |
+| `order_followups` | 订单跟进 | 列结构同 `todos`（主键 `order_id`），与待办**数据完全独立**；JSON 里主键字段仍叫 `todo_id`（后端别名）以便前端复用 |
 | `app_settings` | 配置 | `recommend.rules`（系统默认规则）、`recommend.rules.user.<uid>`（某账号自定义规则，未自定义回退默认） |
 | `recommend_snapshots` | 每日推荐快照 | `(snapshot_date,user_id,customer_id,rank,rules_hash)`；当天名单冻结、不递补 |
 | `export_counters` | 导出流水号 | 键如 `2026-12-24|客户沟通记录`，用于 `（1）（2）…` 命名 |
@@ -111,12 +112,12 @@ crm_app/
 ## 6. 权限与数据范围（最容易改错的地方）
 
 - **角色**：`admin`（管理员）、`sales`（普通账号，自助注册默认）。
-- **数据归属**：客户/沟通/待办/附件全部按 `owner_user_id` 归属到账号，**默认只可见自己的数据**。
+- **数据归属**：客户/沟通/待办/订单跟进/附件全部按 `owner_user_id` 归属到账号，**默认只可见自己的数据**。
 - **读接口**：用 `deps.view_user(request, owner)` → 管理员可用 `?owner=<uid>` **只读**查看他人数据（前端「数据范围」下拉）；普通账号忽略该参数。
 - **写接口**：用 `deps.get_owned_customer()` / 自身 owner 校验，越权（不存在或非本人）统一返回 **404「客户不存在」**，不暴露存在性。
 - **管理员只读视图**：`view_scope` 下前端隐藏/禁用写按钮，后端对 `owner!=self` 的写操作返回 403。
 - **推荐规则按账号独立**：`PUT /api/settings/recommend` 写当前账号；`DELETE` 恢复默认（删除本账号覆盖）；快照按 `user_id` 隔离。
-- **待办**：列表/导出/批量均限定本账号；管理员只读查看他人。
+- **待办 / 订单跟进**：列表/导出/批量均限定本账号；管理员只读查看他人；两模块数据互不可见（不同表）。
 - **`GET /api/version`**（无感刷新签名）按当前账号可见范围计算，别人改动不会触发你的页面刷新。
 - 新增任何「列表/统计/导出」接口时，**必须**复用 `view_user` 或 `owner_scope_sql`，否则就是越权/串数据。
 
@@ -132,6 +133,7 @@ crm_app/
 | 工作台 | `GET /dashboard` `GET /version` | 汇总卡 + 数据签名 |
 | 推荐 | `GET /recommend` `GET/PUT/DELETE /settings/recommend` `GET /export-recommend` | PUT 保存本账号规则并重算名单；DELETE 恢复默认 |
 | 待办 | `GET/POST /todos` `PUT/DELETE /todos/{id}` `POST /todos/bulk` `GET /todos/export` | 列表返回 `due_count/overdue_count`，每条含 `due_state` |
+| 订单跟进 | `GET/POST /order-followups` `PUT/DELETE /order-followups/{id}` `POST /order-followups/bulk` `GET /order-followups/export` | 与待办同一套实现（`build_router` 工厂），数据表独立 |
 | 报表 | `GET /reports` `GET /reports/contacted-today` | 含今日/本月联系客户清单 |
 | 导入 | `GET /template?mode=two_sheet\|wide` `POST /import/preview` `POST /import` `GET /batches` `DELETE /batches/{id}` | 预览检查 + 字段映射 + 批次删除需密码+二次确认 |
 | 导出 | `GET /export` `GET /export-communications` `GET /export-standard` `GET /customers/{id}/communications/export` | 见 §8.4 |
@@ -175,14 +177,16 @@ crm_app/
 | 今日/本月联系客户 | 统计报表 + 今日页 | `yyyy-MM-dd客户沟通记录（n）.xlsx`（n 由 `export_counters` 递增） |
 | 推荐名单 | 每日推荐 | 当日推荐客户清单 |
 | 待办 | 待办页 | `待办清单_yyyy-MM-dd.xlsx`（支持当前筛选/搜索/多选） |
+| 订单跟进 | 订单跟进页 | `订单跟进清单_yyyy-MM-dd.xlsx`（同上） |
 
 ### 8.5 每日推荐
 - 规则字段：距最后沟通 ≥N 天、包含分级、每日上限、排除无电话、包含从未联系、排序策略。
 - **当日名单快照冻结**：同账号同规则当天不再重算，联系客户后名单不减、不递补；**保存规则**或点「恢复默认」后重算。
 - 规则按账号独立保存；系统默认规则是未自定义账号的默认值（`app_settings.recommend.rules`）。
 
-### 8.6 待办
-- 状态：等待 / 办理中 / 已完结；`PUT` 改状态、`POST /todos/bulk` 批量改状态/删除。
+### 8.6 待办 / 订单跟进（同一套功能，两份独立数据）
+- 两个模块共用 `app/routes/todos.py` 的 `build_router()` 与前端 `TD_MODS` 配置，但**表、接口、导出文件名全部独立**：`todos` ↔ `/api/todos` ↔ `待办清单_*`；`order_followups` ↔ `/api/order-followups` ↔ `订单跟进清单_*`。改一个模块的功能时另一个自动同步（设计要求：功能保持一致）。
+- 状态：等待 / 办理中 / 已完结；`PUT` 改状态、`POST /bulk` 批量改状态/删除。
 - 到期计算：`due_state = overdue | today | soon | normal`；侧栏红点 = 今天及已到期数；表格里逾期红字、今天到期红字、3 天内橙色。
 - 待办内容冗余客户名/单位/电话，客户被改名/删除后待办仍可读。
 
@@ -260,7 +264,7 @@ RUN_SMOKE=1 tools/check_all.sh     # 再加接口冒烟（需本地服务已启�
 PYTHON=<python> tools/check_all.sh # 指定解释器（本机默认 python3 可能缺依赖）
 ```
 
-- `tests/smoke.py`：登录、工作台、客户 CRUD、沟通轮次、标签、待办（含到期）、报表/今日页、推荐、导出、导入模板、管理员、只读数据范围、销售隔离（他人客户 404 / 管理接口 403）、**推荐规则按账号独立与恢复默认**。会创建「冒烟测试…」数据并**自动清理**。
+- `tests/smoke.py`：登录、工作台、客户 CRUD、沟通轮次、标签、待办（含到期）、订单跟进（CRUD/导出/与待办数据隔离）、报表/今日页、推荐、导出、导入模板、管理员、只读数据范围、销售隔离（他人客户 404 / 管理接口 403）、**推荐规则按账号独立与恢复默认**。会创建「冒烟测试…」数据并**自动清理**。
 - `tests/ui_test.py`：Playwright 端到端（需 `pip install playwright && playwright install chromium`）。本机用 DSH 运行时：
   `/Users/yzy/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/bin/python3`
 - 前端改动后必须确认：无 console 报错、静默刷新无闪烁/不收起展开面板、`?v=` 已 bump。
@@ -300,7 +304,7 @@ PYTHON=<python> tools/check_all.sh # 指定解释器（本机默认 python3 可�
 - 没有 HTTPS/反向代理、没有登录失败锁定/验证码（内网/小团队定位）
 - 软删除客户有恢复接口（`POST /customers/{id}/restore`）但前端无「回收站」界面
 - 附件功能可用，但生产当前 0 附件
-- 无邮件/短信提醒；待办提醒仅站内红点
+- 无邮件/短信提醒；待办/订单跟进提醒仅站内红点
 - 时区固定 `Asia/Shanghai`
 - 数据导入按「当前账号」归属；管理员不能代替他人导入
 
@@ -318,6 +322,7 @@ PYTHON=<python> tools/check_all.sh # 指定解释器（本机默认 python3 可�
 
 | 日期 | 提交 | 内容 |
 |---|---|---|
+| 2026-12-25 | 见 `git log` | 新增订单跟进模块（`build_router` 工厂 + `order_followups` 表 + 前端 `TD_MODS` 复用） |
 | 2026-12-24 | `eedf5ec` | 推荐规则按账号独立 + 恢复默认；待办到期提醒/侧栏红点 |
 | 2026-12-24 | `82820cf` | 启动自检 `app/selfcheck.py`、`tools/check_all.sh`、`docs/ENGINEERING.md`、`AGENTS.md` |
 | 2026-12-24 | `76aee32` | 修复 `/api/tags` 500（补 import） |

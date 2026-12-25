@@ -30,6 +30,7 @@ cur = conn.cursor()
 cust_ids = [r[0] for r in cur.execute("SELECT customer_id FROM customers WHERE customer_name LIKE ?", (PATTERN,))]
 comm_ids = [r[0] for r in cur.execute("SELECT communication_id FROM communications WHERE content LIKE ?", (PATTERN,))]
 todo_ids = [r[0] for r in cur.execute("SELECT todo_id FROM todos WHERE title LIKE ?", (PATTERN,))]
+order_ids = [r[0] for r in cur.execute("SELECT order_id FROM order_followups WHERE title LIKE ?", (PATTERN,))]
 tag_ids = [r[0] for r in cur.execute("SELECT tag_id FROM tags WHERE name LIKE ?", (PATTERN,))]
 
 # 附件文件先落盘清理，再删记录
@@ -71,6 +72,7 @@ del_in("customers", "customer_id", cust_ids)
 del_in("customer_tags", "tag_id", tag_ids)
 cur.execute("DELETE FROM tags WHERE name LIKE ?", (PATTERN,))
 del_in("todos", "todo_id", todo_ids)
+del_in("order_followups", "order_id", order_ids)
 
 # 重算仍然存在的客户统计
 recomputed = 0
@@ -90,7 +92,7 @@ orphan_snap = cur.execute(
 
 conn.commit()
 print(f"库：{DB}")
-print(f"清除客户 {len(cust_ids)} 个 / 沟通 {len(comm_ids)} 条 / 待办 {len(todo_ids)} 条 / "
+print(f"清除客户 {len(cust_ids)} 个 / 沟通 {len(comm_ids)} 条 / 待办 {len(todo_ids)} 条 / 订单跟进 {len(order_ids)} 条 / "
       f"标签 {len(tag_ids)} 个 / 附件 {len(att_rows)} 个（删除文件 {removed_files} 个），重算客户 {recomputed} 个，"
       f"清理孤儿分级流水 {orphan_grade} 条 / 孤儿推荐快照 {orphan_snap} 条")
 conn.close()

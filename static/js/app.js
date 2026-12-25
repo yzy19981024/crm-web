@@ -17,7 +17,8 @@
     recRules: null,
     recList: [],
     owner: '',
-    todos: { scope: 'all', status: '', q: '', sel: {} }
+    todos: { scope: 'all', status: '', q: '', sel: {} },
+    orders: { scope: 'all', status: '', q: '', sel: {} }
   };
 
   var TITLES = {
@@ -25,6 +26,7 @@
     customers: ['客户管理', '客户信息展示 · 筛选 · 搜索 · 增删改查'],
     recommend: ['每日推荐', '今日应联系客户 · 智能推荐 · 规则可配置'],
     todos: ['待办', '待办事项管理 · 关联客户 · 筛选 · 多选导出'],
+    orders: ['订单跟进', '订单跟进管理 · 关联客户 · 筛选 · 多选导出'],
     reports: ['统计报表', '多维度客户与沟通数据分析'],
     today: ['今日联系客户', '今日已联系的客户清单 · 标准表格下载'],
     import: ['导入 / 导出', '新客户导入 · 模板下载 · 数据库导出 · 批次管理'],
@@ -243,6 +245,7 @@
     else if (view === 'customers') renderCustomers();
     else if (view === 'recommend') renderRecommend();
     else if (view === 'todos') renderTodos();
+    else if (view === 'orders') renderOrders();
     else if (view === 'reports') renderReports();
     else if (view === 'today') renderToday();
     else if (view === 'import') renderImport();
@@ -322,7 +325,8 @@
       else if (v === 'reports') { if (!$('#view-reports').classList.contains('hidden')) await renderReports(true); }
       else if (v === 'today') { if (!$('#view-today').classList.contains('hidden')) await renderToday(true); }
       else if (v === 'todos') { if (!$('#view-todos').classList.contains('hidden')) await renderTodos(true); }
-      loadTodoBadge();
+      else if (v === 'orders') { if (!$('#view-orders').classList.contains('hidden')) await renderOrders(true); }
+      loadTodoBadge(); loadOrderBadge();
     } catch (e) {}
     finally { _refreshing = false; _dirty = false; }
     window.scrollTo(0, y);
@@ -356,17 +360,6 @@
     if (_refreshing) return;
     var same = await syncVersion(false);
     if (!same || _dirty) await refreshAll({ background: true });
-  }
-
-  async function loadTodoBadge() {
-    var b = $('#todoBadge'); if (!b) return;
-    try {
-      var d = await api('/api/todos?scope=all&size=1');
-      var n = d.due_count != null ? d.due_count : (d.today_count || 0);
-      b.textContent = n > 99 ? '99+' : n;
-      b.title = '到期未完结待办 ' + n + ' 条（今日 ' + (d.today_count || 0) + ' · 逾期 ' + (d.overdue_count || 0) + '）';
-      b.classList.toggle('hidden', n === 0);
-    } catch (e) { b.classList.add('hidden'); }
   }
 
   async function loadSideStats() {
@@ -1363,31 +1356,51 @@
     toast('正在导出…');
   }
 
-  /* ---------------- 待办 ---------------- */
+  /* ---------------- 待办 / 订单跟进（同一套功能，两份独立数据） ---------------- */
   var TD_STATUS = { waiting: ['等待', 'wait'], doing: ['办理中', 'doing'], done: ['已完结', 'done'] };
+  var TD_MODS = {
+    todo: {
+      app: 'todo', base: '/api/todos', view: '#view-todos', stateKey: 'todos', itemsKey: 'todoItems',
+      idp: 'td', badge: '#todoBadge', label: '待办', unitWord: '待办', itemLabel: '待办事项内容', dueLabel: '待办时间',
+      empty: '当前筛选下暂无待办', newBtn: '＋ 新建待办', newTitle: '新建待办', editTitle: '编辑待办',
+      saveText: '保存待办', searchPh: '搜索待办内容 / 客户名称 / 单位 / 电话',
+      exportText: '导出待办清单', badgeTitle: '到期未完结待办',
+      toastNew: '待办已创建', toastEdit: '待办已更新', toastDel: '待办已删除'
+    },
+    order: {
+      app: 'order', base: '/api/order-followups', view: '#view-orders', stateKey: 'orders', itemsKey: 'orderItems',
+      idp: 'od', badge: '#orderBadge', label: '订单跟进', unitWord: '订单跟进', itemLabel: '跟进事项内容', dueLabel: '跟进时间',
+      empty: '当前筛选下暂无订单跟进', newBtn: '＋ 新建跟进', newTitle: '新建订单跟进', editTitle: '编辑订单跟进',
+      saveText: '保存跟进', searchPh: '搜索跟进内容 / 客户名称 / 单位 / 电话',
+      exportText: '导出跟进清单', badgeTitle: '到期未完结跟进',
+      toastNew: '订单跟进已创建', toastEdit: '订单跟进已更新', toastDel: '订单跟进已删除'
+    }
+  };
+  function tdmState(mod) { return state[TD_MODS[mod].stateKey]; }
 
-  function todoShell() {
-    var st = state.todos;
+  function tdmShell(mod) {
+    var cfg = TD_MODS[mod], st = tdmState(mod), p = cfg.idp, a = cfg.app;
     return '<div class="card" style="margin-bottom:14px"><div class="card-b td-toolbar">' +
       '<div class="td-top"><div class="searchbox td-search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>' +
-        '<input id="todoSearch" placeholder="搜索待办内容 / 客户名称 / 单位 / 电话" value="' + esc(st.q) + '"><kbd>Enter</kbd></div>' +
-        '<div style="display:flex;gap:8px;margin-left:auto"><button class="btn sm" onclick="App.todoNew()">＋ 新建待办</button>' +
-        '<button class="btn ghost sm" onclick="App.todoExport()">导出表格</button></div></div>' +
+        '<input id="' + p + 'Search" placeholder="' + cfg.searchPh + '" value="' + esc(st.q) + '"><kbd>Enter</kbd></div>' +
+        '<div style="display:flex;gap:8px;margin-left:auto"><button class="btn sm" onclick="App.' + a + 'New()">' + cfg.newBtn + '</button>' +
+        '<button class="btn ghost sm" onclick="App.' + a + 'Export()">导出表格</button></div></div>' +
       '<div class="td-filters"><span class="flabel">时间范围</span><span class="chips">' +
         [['day', '按日'], ['week', '按周'], ['month', '按月'], ['all', '全部']].map(function (x) {
-          return '<span class="chip ' + (st.scope === x[0] ? 'on' : '') + '" onclick="App.todoScope(\'' + x[0] + '\')">' + x[1] + '</span>';
+          return '<span class="chip ' + (st.scope === x[0] ? 'on' : '') + '" onclick="App.' + a + 'Scope(\'' + x[0] + '\')">' + x[1] + '</span>';
         }).join('') + '</span>' +
         '<span class="flabel" style="margin-left:14px">办理状态</span><span class="chips">' +
         [['', '全部'], ['waiting', '等待'], ['doing', '办理中'], ['done', '已完结']].map(function (x) {
-          return '<span class="chip ' + (st.status === x[0] ? 'on' : '') + '" onclick="App.todoStatus(\'' + x[0] + '\')">' + x[1] + '</span>';
+          return '<span class="chip ' + (st.status === x[0] ? 'on' : '') + '" onclick="App.' + a + 'Status(\'' + x[0] + '\')">' + x[1] + '</span>';
         }).join('') + '</span></div></div></div>' +
-      '<div class="result-meta" id="todoMeta"></div>' +
-      '<div class="td-bulk hidden" id="tdBulk"></div>' +
-      '<div class="card"><div class="card-b" style="padding:0" id="todoTable"><div class="empty">加载中…</div></div></div>';
+      '<div class="result-meta" id="' + p + 'Meta"></div>' +
+      '<div class="td-bulk hidden" id="' + p + 'Bulk"></div>' +
+      '<div class="card"><div class="card-b" style="padding:0" id="' + p + 'Table"><div class="empty">加载中…</div></div></div>';
   }
 
-  function todoRows(items) {
-    if (!items.length) return '<tr><td colspan="10" class="empty">当前筛选下暂无待办</td></tr>';
+  function tdmRows(mod, items) {
+    var cfg = TD_MODS[mod], p = cfg.idp, a = cfg.app, sel = tdmState(mod).sel;
+    if (!items.length) return '<tr><td colspan="10" class="empty">' + cfg.empty + '</td></tr>';
     return items.map(function (t, i) {
       var stt = TD_STATUS[t.status] || TD_STATUS.waiting;
       var cname = t.customer_name || '—';
@@ -1398,197 +1411,268 @@
       if (t.due_state === 'overdue') due = '<span class="ovd">' + esc(t.due_date) + ' · 逾期</span>';
       else if (t.due_state === 'today') due = '<span class="due-now">' + esc(t.due_date) + ' · 今天到期</span>';
       var opt = ['waiting', 'doing', 'done'].map(function (k) { return '<option value="' + k + '" ' + (t.status === k ? 'selected' : '') + '>' + TD_STATUS[k][0] + '</option>'; }).join('');
-      return '<tr class="td-row' + (t.due_state ? ' due-row' : '') + '" id="tdrow-' + t.todo_id + '">' +
-        '<td class="idx"><input type="checkbox" class="td-check" data-id="' + t.todo_id + '" ' + (state.todos.sel[t.todo_id] ? 'checked' : '') + ' onchange="App.todoSel(this)"></td>' +
+      return '<tr class="td-row' + (t.due_state ? ' due-row' : '') + '" id="' + p + 'row-' + t.todo_id + '">' +
+        '<td class="idx"><input type="checkbox" class="td-check" data-id="' + t.todo_id + '" ' + (sel[t.todo_id] ? 'checked' : '') + ' onchange="App.' + a + 'Sel(this)"></td>' +
         '<td class="idx">' + (i + 1) + '</td>' +
         '<td>' + nameCell + '</td>' +
         '<td><span class="td-cust-sub">' + esc(short(t.customer_unit || '—', 26)) + '</span></td>' +
         '<td><span class="td-cust-sub">' + esc(t.customer_phone || '—') + '</span></td>' +
         '<td class="nowrap mini">' + esc(dt(t.created_at)) + '</td>' +
         '<td class="nowrap">' + due + '</td>' +
-        '<td><select class="td-status ' + stt[1] + '" onchange="App.todoSetStatus(' + t.todo_id + ', this.value)">' + opt + '</select></td>' +
+        '<td><select class="td-status ' + stt[1] + '" onchange="App.' + a + 'SetStatus(' + t.todo_id + ', this.value)">' + opt + '</select></td>' +
         '<td class="td-text">' + esc(t.title || '') + '</td>' +
-        '<td class="nowrap"><button class="btn ghost sm" onclick="App.todoEdit(' + t.todo_id + ')">编辑</button> <button class="btn danger sm" onclick="App.todoDel(' + t.todo_id + ')">删除</button></td></tr>';
+        '<td class="nowrap"><button class="btn ghost sm" onclick="App.' + a + 'Edit(' + t.todo_id + ')">编辑</button> <button class="btn danger sm" onclick="App.' + a + 'Del(' + t.todo_id + ')">删除</button></td></tr>';
     }).join('');
   }
 
-  function todoTableHtml(items) {
+  function tdmTableHtml(mod, items) {
+    var cfg = TD_MODS[mod], p = cfg.idp, a = cfg.app;
     return '<div class="table-wrap"><table class="table"><thead><tr>' +
-      '<th class="idx"><input type="checkbox" class="td-check" onchange="App.todoSelAll(this)"></th>' +
-      '<th class="idx">序号</th><th>客户名称</th><th>客户单位</th><th>客户联系方式</th><th>新建时间</th><th>待办时间</th><th>办理状态</th><th>待办事项内容</th><th>操作</th></tr></thead>' +
-      '<tbody id="todoRows">' + todoRows(items) + '</tbody></table></div>';
+      '<th class="idx"><input type="checkbox" class="td-check" onchange="App.' + a + 'SelAll(this)"></th>' +
+      '<th class="idx">序号</th><th>客户名称</th><th>客户单位</th><th>客户联系方式</th><th>新建时间</th><th>' + cfg.dueLabel + '</th><th>办理状态</th><th>' + cfg.itemLabel + '</th><th>操作</th></tr></thead>' +
+      '<tbody id="' + p + 'Rows">' + tdmRows(mod, items) + '</tbody></table></div>';
   }
 
-  async function renderTodos(silent) {
-    var el = $('#view-todos'); if (!el) return;
-    if (!el.children.length) el.innerHTML = todoShell();
-    var ini = $('#todoSearch');
+  async function renderTdm(mod, silent) {
+    var cfg = TD_MODS[mod], p = cfg.idp, el = $(cfg.view); if (!el) return;
+    if (!el.children.length) el.innerHTML = tdmShell(mod);
+    var ini = $('#' + p + 'Search');
     if (ini && !ini.dataset.bound) {
       ini.dataset.bound = '1';
-      ini.addEventListener('keydown', function (e) { if (e.key === 'Enter') { state.todos.q = this.value.trim(); state.todos.sel = {}; renderTodos(); } });
+      ini.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { var st0 = tdmState(mod); st0.q = this.value.trim(); st0.sel = {}; renderTdm(mod); }
+      });
     }
-    var st = state.todos;
-    var d;
+    var st = tdmState(mod), d;
     try {
-      d = await api('/api/todos?' + qs({ scope: st.scope, status: st.status, q: st.q, size: 1000 }));
-    } catch (e) { var tb0 = $('#todoTable'); if (tb0) tb0.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
-    state.todoItems = d.items || [];
-    var badge = $('#todoBadge');
+      d = await api(cfg.base + '?' + qs({ scope: st.scope, status: st.status, q: st.q, size: 1000 }));
+    } catch (e) { var tb0 = $('#' + p + 'Table'); if (tb0) tb0.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
+    state[cfg.itemsKey] = d.items || [];
+    var badge = $(cfg.badge);
     if (badge) {
       var bn = d.due_count != null ? d.due_count : (d.today_count || 0);
       badge.textContent = bn > 99 ? '99+' : bn;
-      badge.title = '到期未完结待办 ' + bn + ' 条（今日 ' + (d.today_count || 0) + ' · 逾期 ' + (d.overdue_count || 0) + '）';
+      badge.title = cfg.badgeTitle + ' ' + bn + ' 条（今日 ' + (d.today_count || 0) + ' · 逾期 ' + (d.overdue_count || 0) + '）';
       badge.classList.toggle('hidden', bn === 0);
     }
-    var meta = $('#todoMeta');
+    var meta = $('#' + p + 'Meta');
     if (meta) {
       var c = d.counts || {};
       var scopes = { day: '今日', week: '本周', month: '本月', all: '全部' };
-      meta.innerHTML = '<b style="color:#28374a">共 ' + (d.items || []).length + ' 条待办</b><span>· ' + scopes[st.scope] + '范围 · 等待 ' + (c.waiting || 0) + ' / 办理中 ' + (c.doing || 0) + ' / 已完结 ' + (c.done || 0) + ' · 今日待办 ' + (d.today_count || 0) + ' 条' +
-        ' · <b style="color:#e5484d">已到期待办 ' + (d.due_count || 0) + ' 条</b>' + ((d.overdue_count || 0) ? '（逾期 ' + d.overdue_count + '）' : '') +
+      meta.innerHTML = '<b style="color:#28374a">共 ' + (d.items || []).length + ' 条' + cfg.unitWord + '</b><span>· ' + scopes[st.scope] + '范围 · 等待 ' + (c.waiting || 0) + ' / 办理中 ' + (c.doing || 0) + ' / 已完结 ' + (c.done || 0) + ' · 今日' + cfg.unitWord + ' ' + (d.today_count || 0) + ' 条' +
+        ' · <b style="color:#e5484d">已到期' + cfg.unitWord + ' ' + (d.due_count || 0) + ' 条</b>' + ((d.overdue_count || 0) ? '（逾期 ' + d.overdue_count + '）' : '') +
         (d.readonly ? ' · <b style="color:#f79009">只读视图</b>' : '') + '</span>';
     }
-    var tbl = $('#todoTable');
+    var tbl = $('#' + p + 'Table');
     if (tbl) {
-      var tbody = $('#todoRows');
-      if (silent && tbody) patchRows(tbody, todoRows(d.items || []));
-      else tbl.innerHTML = todoTableHtml(d.items || []);
+      var tbody = $('#' + p + 'Rows');
+      if (silent && tbody) patchRows(tbody, tdmRows(mod, d.items || []));
+      else tbl.innerHTML = tdmTableHtml(mod, d.items || []);
     }
-    renderTodoBulk();
+    renderTdmBulk(mod);
   }
 
-  function renderTodoBulk() {
-    var box = $('#tdBulk'); if (!box) return;
-    var n = Object.keys(state.todos.sel).length;
+  function renderTdmBulk(mod) {
+    var cfg = TD_MODS[mod], p = cfg.idp, a = cfg.app;
+    var box = $('#' + p + 'Bulk'); if (!box) return;
+    var n = Object.keys(tdmState(mod).sel).length;
     box.classList.toggle('hidden', n === 0);
     if (!n) { box.innerHTML = ''; return; }
     box.innerHTML = '<span class="tbulk-n">已选 <b>' + n + '</b> 条</span>' +
-      '<button class="btn ghost sm" onclick="App.todoBulk(\'doing\')">标记办理中</button>' +
-      '<button class="btn ghost sm" onclick="App.todoBulk(\'done\')">标记已完结</button>' +
-      '<button class="btn ghost sm" onclick="App.todoBulk(\'waiting\')">标记等待</button>' +
-      '<button class="btn sm" onclick="App.todoExport()">导出所选</button>' +
-      '<button class="btn danger sm" onclick="App.todoBulk(\'delete\')">批量删除</button>' +
-      '<button class="btn ghost sm" onclick="App.todoSelClear()">清空选择</button>';
+      '<button class="btn ghost sm" onclick="App.' + a + 'Bulk(\'doing\')">标记办理中</button>' +
+      '<button class="btn ghost sm" onclick="App.' + a + 'Bulk(\'done\')">标记已完结</button>' +
+      '<button class="btn ghost sm" onclick="App.' + a + 'Bulk(\'waiting\')">标记等待</button>' +
+      '<button class="btn sm" onclick="App.' + a + 'Export()">导出所选</button>' +
+      '<button class="btn danger sm" onclick="App.' + a + 'Bulk(\'delete\')">批量删除</button>' +
+      '<button class="btn ghost sm" onclick="App.' + a + 'SelClear()">清空选择</button>';
   }
-  function todoSel(el) {
-    var id = el.dataset.id;
-    if (el.checked) state.todos.sel[id] = 1; else delete state.todos.sel[id];
-    renderTodoBulk();
+  function tdmSel(mod, el) {
+    var id = el.dataset.id, st = tdmState(mod);
+    if (el.checked) st.sel[id] = 1; else delete st.sel[id];
+    renderTdmBulk(mod);
   }
-  function todoSelAll(el) {
-    $$('#todoRows .td-check').forEach(function (c) {
+  function tdmSelAll(mod, el) {
+    var st = tdmState(mod), p = TD_MODS[mod].idp;
+    $$('#' + p + 'Rows .td-check').forEach(function (c) {
       c.checked = el.checked;
-      if (el.checked) state.todos.sel[c.dataset.id] = 1; else delete state.todos.sel[c.dataset.id];
+      if (el.checked) st.sel[c.dataset.id] = 1; else delete st.sel[c.dataset.id];
     });
-    renderTodoBulk();
+    renderTdmBulk(mod);
   }
-  function todoSelClear() { state.todos.sel = {}; $$('#todoRows .td-check').forEach(function (c) { c.checked = false; }); renderTodoBulk(); }
-  function todoScope(v) { state.todos.scope = v; state.todos.sel = {}; renderTodos(); }
-  function todoStatus(v) { state.todos.status = v; state.todos.sel = {}; renderTodos(); }
+  function tdmSelClear(mod) {
+    var st = tdmState(mod), p = TD_MODS[mod].idp;
+    st.sel = {};
+    $$('#' + p + 'Rows .td-check').forEach(function (c) { c.checked = false; });
+    renderTdmBulk(mod);
+  }
+  function tdmScope(mod, v) { var st = tdmState(mod); st.scope = v; st.sel = {}; renderTdm(mod); }
+  function tdmStatus(mod, v) { var st = tdmState(mod); st.status = v; st.sel = {}; renderTdm(mod); }
   function gotoTodoCustomer(cid) { if (cid) openCustomer(cid); }
 
   var _tdCust = null;
-  function todoCustSearch(kw) {
+  function tdmCustSearch(mod, kw) {
+    var cfg = TD_MODS[mod], p = cfg.idp;
     kw = (kw || '').trim();
-    var list = $('#tdCustList'); if (!list) return;
+    var list = $('#' + p + 'CustList'); if (!list) return;
     if (!kw) { list.classList.add('hidden'); list.innerHTML = ''; return; }
     api('/api/customers?' + qs({ keyword: kw, size: 8 })).then(function (d) {
       var items = d.items || [];
       list.innerHTML = items.length ? items.map(function (c) {
-        return '<div class="td-opt" onclick="App.todoPickCust(\'' + esc(c.customer_id) + '\')"><b>' + esc(c.customer_name) + '</b><span class="mini muted">' + esc(short(c.customer_unit || '—', 26)) + ' · ' + esc(c.phone_raw || '无电话') + '</span></div>';
+        return '<div class="td-opt" onclick="App.' + cfg.app + 'PickCust(\'' + esc(c.customer_id) + '\')"><b>' + esc(c.customer_name) + '</b><span class="mini muted">' + esc(short(c.customer_unit || '—', 26)) + ' · ' + esc(c.phone_raw || '无电话') + '</span></div>';
       }).join('') : '<div class="td-opt empty">没有匹配的客户，可直接手填客户信息</div>';
       list.classList.remove('hidden');
     }).catch(function () {});
   }
-  function todoPickCust(cid) {
+  function tdmPickCust(mod, cid) {
+    var cfg = TD_MODS[mod], p = cfg.idp;
     api('/api/customers/' + encodeURIComponent(cid)).then(function (d) {
       var c = d.customer || {};
       _tdCust = c;
-      $('#tdName').value = c.customer_name || '';
-      $('#tdUnit').value = c.customer_unit || '';
-      $('#tdPhone').value = c.phone_raw || '';
-      var sel = $('#tdSelCust');
+      $('#' + p + 'Name').value = c.customer_name || '';
+      $('#' + p + 'Unit').value = c.customer_unit || '';
+      $('#' + p + 'Phone').value = c.phone_raw || '';
+      var sel = $('#' + p + 'SelCust');
       sel.classList.remove('hidden');
-      sel.innerHTML = '<span class="tag-chip">' + esc(c.customer_name) + ' · ' + esc(c.customer_unit || '无单位') + '<button class="x" onclick="App.todoClearCust()">×</button></span>';
-      $('#tdCustKw').value = '';
-      $('#tdCustList').classList.add('hidden');
+      sel.innerHTML = '<span class="tag-chip">' + esc(c.customer_name) + ' · ' + esc(c.customer_unit || '无单位') + '<button class="x" onclick="App.' + cfg.app + 'ClearCust()">×</button></span>';
+      $('#' + p + 'CustKw').value = '';
+      $('#' + p + 'CustList').classList.add('hidden');
     }).catch(function (e) { toast(e.message, 'err'); });
   }
-  function todoClearCust() {
+  function tdmClearCust(mod) {
+    var p = TD_MODS[mod].idp;
     _tdCust = null;
-    var sel = $('#tdSelCust'); if (sel) { sel.classList.add('hidden'); sel.innerHTML = ''; }
+    var sel = $('#' + p + 'SelCust'); if (sel) { sel.classList.add('hidden'); sel.innerHTML = ''; }
   }
-  function openTodoModal(it) {
+  function openTdmModal(mod, it) {
+    var cfg = TD_MODS[mod], p = cfg.idp, a = cfg.app;
     it = it || {};
     _tdCust = null;
     var today = new Date().toISOString().slice(0, 10);
-    openModal('<div class="modal-h"><div><b>' + (it.todo_id ? '编辑待办' : '新建待办') + '</b><div class="sub">可关联一个客户，客户名称 / 单位 / 电话会自动带入</div></div><button class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
-      '<form onsubmit="App.saveTodo(event,' + (it.todo_id || 0) + ')"><div class="modal-b">' +
+    openModal('<div class="modal-h"><div><b>' + (it.todo_id ? cfg.editTitle : cfg.newTitle) + '</b><div class="sub">可关联一个客户，客户名称 / 单位 / 电话会自动带入</div></div><button class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
+      '<form onsubmit="App.' + a + 'Save(event,' + (it.todo_id || 0) + ')"><div class="modal-b">' +
         '<div class="mfld full"><label>关联客户（可选）</label><div class="td-cust-pick">' +
-          '<div id="tdSelCust" class="' + (it.customer_id ? '' : 'hidden') + '">' + (it.customer_id ? '<span class="tag-chip">' + esc(it.customer_name || '') + ' · ' + esc(it.customer_unit || '无单位') + '<button class="x" onclick="App.todoClearCust()">×</button></span>' : '') + '</div>' +
-          '<input id="tdCustKw" placeholder="输入客户名称 / 单位 / 电话搜索后选择…" oninput="App.todoCustSearch(this.value)">' +
-          '<div id="tdCustList" class="td-cust-list hidden"></div></div></div>' +
-        '<div class="mfld"><label>客户名称</label><input id="tdName" value="' + esc(it.customer_name || '') + '"></div>' +
-        '<div class="mfld"><label>客户单位</label><input id="tdUnit" value="' + esc(it.customer_unit || '') + '"></div>' +
-        '<div class="mfld"><label>客户联系方式</label><input id="tdPhone" value="' + esc(it.customer_phone || '') + '"></div>' +
-        '<div class="mfld"><label>待办时间</label><input type="date" id="tdDue" value="' + esc(it.due_date || today) + '"></div>' +
-        '<div class="mfld"><label>办理状态</label><select id="tdState">' + ['waiting', 'doing', 'done'].map(function (k) { return '<option value="' + k + '" ' + ((it.status || 'waiting') === k ? 'selected' : '') + '>' + TD_STATUS[k][0] + '</option>'; }).join('') + '</select></div>' +
-        '<div class="mfld full"><label>待办事项内容 <span class="req">*</span></label><textarea id="tdTitle" rows="3" placeholder="例如：回访确认报价单是否收到">' + esc(it.title || '') + '</textarea></div>' +
-      '</div><div class="modal-f"><button type="button" class="btn ghost" onclick="App.closeModal()">取消</button><button type="submit" class="btn">保存待办</button></div></form>');
+          '<div id="' + p + 'SelCust" class="' + (it.customer_id ? '' : 'hidden') + '">' + (it.customer_id ? '<span class="tag-chip">' + esc(it.customer_name || '') + ' · ' + esc(it.customer_unit || '无单位') + '<button class="x" onclick="App.' + a + 'ClearCust()">×</button></span>' : '') + '</div>' +
+          '<input id="' + p + 'CustKw" placeholder="输入客户名称 / 单位 / 电话搜索后选择…" oninput="App.' + a + 'CustSearch(this.value)">' +
+          '<div id="' + p + 'CustList" class="td-cust-list hidden"></div></div></div>' +
+        '<div class="mfld"><label>客户名称</label><input id="' + p + 'Name" value="' + esc(it.customer_name || '') + '"></div>' +
+        '<div class="mfld"><label>客户单位</label><input id="' + p + 'Unit" value="' + esc(it.customer_unit || '') + '"></div>' +
+        '<div class="mfld"><label>客户联系方式</label><input id="' + p + 'Phone" value="' + esc(it.customer_phone || '') + '"></div>' +
+        '<div class="mfld"><label>' + cfg.dueLabel + '</label><input type="date" id="' + p + 'Due" value="' + esc(it.due_date || today) + '"></div>' +
+        '<div class="mfld"><label>办理状态</label><select id="' + p + 'State">' + ['waiting', 'doing', 'done'].map(function (k) { return '<option value="' + k + '" ' + ((it.status || 'waiting') === k ? 'selected' : '') + '>' + TD_STATUS[k][0] + '</option>'; }).join('') + '</select></div>' +
+        '<div class="mfld full"><label>' + cfg.itemLabel + ' <span class="req">*</span></label><textarea id="' + p + 'Title" rows="3" placeholder="例如：回访确认报价单是否收到">' + esc(it.title || '') + '</textarea></div>' +
+      '</div><div class="modal-f"><button type="button" class="btn ghost" onclick="App.closeModal()">取消</button><button type="submit" class="btn">' + cfg.saveText + '</button></div></form>');
     if (it.customer_id) _tdCust = { customer_id: it.customer_id };
   }
-  function todoNew() { if (isScoped()) return toast('只读视图不能新建待办', 'err'); openTodoModal(null); }
-  function todoEdit(id) {
-    if (isScoped()) return toast('只读视图不能修改待办', 'err');
-    var it = (state.todoItems || []).filter(function (x) { return Number(x.todo_id) === Number(id); })[0];
-    if (it) openTodoModal(it);
+  function tdmNew(mod) {
+    var cfg = TD_MODS[mod];
+    if (isScoped()) return toast('只读视图不能新建' + cfg.label, 'err');
+    openTdmModal(mod, null);
   }
-  async function saveTodo(e, id) {
+  function tdmEdit(mod, id) {
+    var cfg = TD_MODS[mod];
+    if (isScoped()) return toast('只读视图不能修改' + cfg.label, 'err');
+    var it = (state[cfg.itemsKey] || []).filter(function (x) { return Number(x.todo_id) === Number(id); })[0];
+    if (it) openTdmModal(mod, it);
+  }
+  async function saveTdm(e, mod, id) {
     e.preventDefault();
-    var title = ($('#tdTitle') || {}).value || '';
-    if (!title.trim()) return toast('请填写待办事项内容', 'err');
+    var cfg = TD_MODS[mod], p = cfg.idp;
+    var title = ($('#' + p + 'Title') || {}).value || '';
+    if (!title.trim()) return toast('请填写' + cfg.itemLabel, 'err');
     var payload = {
       title: title.trim(),
       customer_id: (_tdCust && _tdCust.customer_id) || '',
-      customer_name: ($('#tdName') || {}).value || '',
-      customer_unit: ($('#tdUnit') || {}).value || '',
-      customer_phone: ($('#tdPhone') || {}).value || '',
-      due_date: ($('#tdDue') || {}).value || '',
-      status: ($('#tdState') || {}).value || 'waiting'
+      customer_name: ($('#' + p + 'Name') || {}).value || '',
+      customer_unit: ($('#' + p + 'Unit') || {}).value || '',
+      customer_phone: ($('#' + p + 'Phone') || {}).value || '',
+      due_date: ($('#' + p + 'Due') || {}).value || '',
+      status: ($('#' + p + 'State') || {}).value || 'waiting'
     };
     try {
-      if (id) await api('/api/todos/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-      else await api('/api/todos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-      closeModal(); toast(id ? '待办已更新' : '待办已创建');
-      await renderTodos(); loadTodoBadge();
+      if (id) await api(cfg.base + '/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      else await api(cfg.base, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      closeModal(); toast(id ? cfg.toastEdit : cfg.toastNew);
+      await renderTdm(mod); loadTdmBadge(mod);
     } catch (err) { toast(err.message, 'err'); }
   }
-  async function todoSetStatus(id, v) {
-    try { await api('/api/todos/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: v }) }); toast('办理状态已更新'); await renderTodos(); loadTodoBadge(); }
+  async function tdmSetStatus(mod, id, v) {
+    var cfg = TD_MODS[mod];
+    try { await api(cfg.base + '/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: v }) }); toast('办理状态已更新'); await renderTdm(mod); loadTdmBadge(mod); }
     catch (e) { toast(e.message, 'err'); }
   }
-  async function todoDel(id) {
-    if (!confirm('删除这条待办？')) return;
-    try { delete state.todos.sel[id]; await api('/api/todos/' + id, { method: 'DELETE' }); toast('待办已删除'); await renderTodos(); loadTodoBadge(); }
+  async function tdmDel(mod, id) {
+    var cfg = TD_MODS[mod];
+    if (!confirm('删除这条' + cfg.label + '？')) return;
+    try { delete tdmState(mod).sel[id]; await api(cfg.base + '/' + id, { method: 'DELETE' }); toast(cfg.toastDel); await renderTdm(mod); loadTdmBadge(mod); }
     catch (e) { toast(e.message, 'err'); }
   }
-  async function todoBulk(action) {
-    var ids = Object.keys(state.todos.sel).map(Number);
+  async function tdmBulk(mod, action) {
+    var cfg = TD_MODS[mod], st = tdmState(mod);
+    var ids = Object.keys(st.sel).map(Number);
     if (!ids.length) return;
-    if (action === 'delete' && !confirm('删除选中的 ' + ids.length + ' 条待办？')) return;
+    if (action === 'delete' && !confirm('删除选中的 ' + ids.length + ' 条' + cfg.label + '？')) return;
     try {
-      await api('/api/todos/bulk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: ids, action: action }) });
-      state.todos.sel = {};
-      toast(action === 'delete' ? '已删除所选待办' : '已批量更新办理状态');
-      await renderTodos(); loadTodoBadge();
+      await api(cfg.base + '/bulk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: ids, action: action }) });
+      st.sel = {};
+      toast(action === 'delete' ? '已删除所选' + cfg.label : '已批量更新办理状态');
+      await renderTdm(mod); loadTdmBadge(mod);
     } catch (e) { toast(e.message, 'err'); }
   }
-  function todoExport() {
-    var ids = Object.keys(state.todos.sel);
-    var q = ids.length ? { ids: ids.join(',') } : { scope: state.todos.scope, status: state.todos.status, q: state.todos.q };
-    window.location = withOwner('/api/todos/export?' + qs(q));
-    toast(ids.length ? '正在导出所选 ' + ids.length + ' 条待办…' : '正在导出待办清单…');
+  function tdmExport(mod) {
+    var cfg = TD_MODS[mod], st = tdmState(mod);
+    var ids = Object.keys(st.sel);
+    var q = ids.length ? { ids: ids.join(',') } : { scope: st.scope, status: st.status, q: st.q };
+    window.location = withOwner(cfg.base + '/export?' + qs(q));
+    toast(ids.length ? '正在导出所选 ' + ids.length + ' 条' + cfg.label + '…' : '正在' + cfg.exportText + '…');
   }
+  async function loadTdmBadge(mod) {
+    var cfg = TD_MODS[mod], b = $(cfg.badge); if (!b) return;
+    try {
+      var d = await api(cfg.base + '?scope=all&size=1');
+      var n = d.due_count != null ? d.due_count : (d.today_count || 0);
+      b.textContent = n > 99 ? '99+' : n;
+      b.title = cfg.badgeTitle + ' ' + n + ' 条（今日 ' + (d.today_count || 0) + ' · 逾期 ' + (d.overdue_count || 0) + '）';
+      b.classList.toggle('hidden', n === 0);
+    } catch (e) { b.classList.add('hidden'); }
+  }
+
+  /* 对外包装：待办 / 订单跟进 各一套（App.* 里都注册） */
+  function renderTodos(silent) { return renderTdm('todo', silent); }
+  function renderOrders(silent) { return renderTdm('order', silent); }
+  function loadTodoBadge() { return loadTdmBadge('todo'); }
+  function loadOrderBadge() { return loadTdmBadge('order'); }
+  function todoNew() { return tdmNew('todo'); }
+  function todoEdit(id) { return tdmEdit('todo', id); }
+  function saveTodo(e, id) { return saveTdm(e, 'todo', id); }
+  function todoSave(e, id) { return saveTdm(e, 'todo', id); }
+  function todoSetStatus(id, v) { return tdmSetStatus('todo', id, v); }
+  function todoDel(id) { return tdmDel('todo', id); }
+  function todoBulk(a) { return tdmBulk('todo', a); }
+  function todoExport() { return tdmExport('todo'); }
+  function todoScope(v) { return tdmScope('todo', v); }
+  function todoStatus(v) { return tdmStatus('todo', v); }
+  function todoSel(el) { return tdmSel('todo', el); }
+  function todoSelAll(el) { return tdmSelAll('todo', el); }
+  function todoSelClear() { return tdmSelClear('todo'); }
+  function todoCustSearch(kw) { return tdmCustSearch('todo', kw); }
+  function todoPickCust(cid) { return tdmPickCust('todo', cid); }
+  function todoClearCust() { return tdmClearCust('todo'); }
+  function orderNew() { return tdmNew('order'); }
+  function orderEdit(id) { return tdmEdit('order', id); }
+  function saveOrder(e, id) { return saveTdm(e, 'order', id); }
+  function orderSave(e, id) { return saveTdm(e, 'order', id); }
+  function orderSetStatus(id, v) { return tdmSetStatus('order', id, v); }
+  function orderDel(id) { return tdmDel('order', id); }
+  function orderBulk(a) { return tdmBulk('order', a); }
+  function orderExport() { return tdmExport('order'); }
+  function orderScope(v) { return tdmScope('order', v); }
+  function orderStatus(v) { return tdmStatus('order', v); }
+  function orderSel(el) { return tdmSel('order', el); }
+  function orderSelAll(el) { return tdmSelAll('order', el); }
+  function orderSelClear() { return tdmSelClear('order'); }
+  function orderCustSearch(kw) { return tdmCustSearch('order', kw); }
+  function orderPickCust(cid) { return tdmPickCust('order', cid); }
+  function orderClearCust() { return tdmClearCust('order'); }
 
   /* ---------------- 管理员 ---------------- */
   async function renderAdmin() {
@@ -1936,7 +2020,10 @@
     switchOwner: switchOwner, loadOwnerSwitch: loadOwnerSwitch,
     todoNew: todoNew, todoEdit: todoEdit, todoDel: todoDel, todoSetStatus: todoSetStatus, todoScope: todoScope, todoStatus: todoStatus,
     todoSel: todoSel, todoSelAll: todoSelAll, todoSelClear: todoSelClear, todoBulk: todoBulk, todoExport: todoExport,
-    todoCustSearch: todoCustSearch, todoPickCust: todoPickCust, todoClearCust: todoClearCust, saveTodo: saveTodo, gotoTodoCustomer: gotoTodoCustomer,
+    todoCustSearch: todoCustSearch, todoPickCust: todoPickCust, todoClearCust: todoClearCust, saveTodo: saveTodo, todoSave: todoSave, gotoTodoCustomer: gotoTodoCustomer,
+    orderNew: orderNew, orderEdit: orderEdit, orderDel: orderDel, orderSetStatus: orderSetStatus, orderScope: orderScope, orderStatus: orderStatus,
+    orderSel: orderSel, orderSelAll: orderSelAll, orderSelClear: orderSelClear, orderBulk: orderBulk, orderExport: orderExport,
+    orderCustSearch: orderCustSearch, orderPickCust: orderPickCust, orderClearCust: orderClearCust, saveOrder: saveOrder, orderSave: orderSave,
   };
 
   function killAutocomplete(root) {
@@ -1964,9 +2051,10 @@
     nav('dashboard');
     loadOwnerSwitch();
     loadTodoBadge();
+    loadOrderBadge();
     loadSideStats();
     startAutoRefresh();
-    setInterval(function () { if (!document.hidden) { loadSideStats(); loadTodoBadge(); } }, 30000);
+    setInterval(function () { if (!document.hidden) { loadSideStats(); loadTodoBadge(); loadOrderBadge(); } }, 30000);
     killAutocomplete();
     new MutationObserver(function (ms) { ms.forEach(function () { killAutocomplete(); }); })
       .observe(document.getElementById('modalRoot') || document.body, { childList: true, subtree: true });
