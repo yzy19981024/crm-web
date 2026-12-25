@@ -19,7 +19,6 @@ templates = Jinja2Templates(directory=str(PROJECT_DIR / "templates"))
 
 for r in (auth, customers, dashboard, recommend, imports, admin, attachments, exports, reports, backup, tags, todos):
     app.include_router(r.router)
-app.include_router(todos.orders_router)
 
 
 def _session_user(request: Request):

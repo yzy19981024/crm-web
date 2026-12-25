@@ -63,8 +63,6 @@ def version(owner: str = "", user=Depends(get_current_user)):
             conn.execute(f"SELECT COUNT(*) FROM customer_tags ct JOIN customers c ON c.customer_id=ct.customer_id WHERE 1=1{sw}", sa).fetchone()[0],
             conn.execute("SELECT COUNT(*) FROM todos t WHERE t.owner_user_id=?", [user["user_id"]]).fetchone()[0],
             conn.execute("SELECT COALESCE(MAX(t.updated_at),'') FROM todos t WHERE t.owner_user_id=?", [user["user_id"]]).fetchone()[0],
-            conn.execute("SELECT COUNT(*) FROM order_followups f WHERE f.owner_user_id=?", [user["user_id"]]).fetchone()[0],
-            conn.execute("SELECT COALESCE(MAX(f.updated_at),'') FROM order_followups f WHERE f.owner_user_id=?", [user["user_id"]]).fetchone()[0],
         )
     sig = "|".join(str(x) for x in row)
     return {"ok": True, "v": sig, "server_time": date.today().isoformat()}

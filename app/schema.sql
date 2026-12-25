@@ -232,28 +232,6 @@ CREATE INDEX IF NOT EXISTS idx_todo_owner   ON todos(owner_user_id, due_date);
 CREATE INDEX IF NOT EXISTS idx_todo_status  ON todos(status);
 CREATE INDEX IF NOT EXISTS idx_todo_cust    ON todos(customer_id);
 
--- ---------- 订单跟进（与待办功能一致，但数据完全独立） ----------
-CREATE TABLE IF NOT EXISTS order_followups (
-    order_id       INTEGER PRIMARY KEY AUTOINCREMENT,
-    title          TEXT NOT NULL,                     -- 跟进事项内容
-    customer_id    TEXT REFERENCES customers(customer_id) ON DELETE SET NULL,
-    customer_name  TEXT,                              -- 快照（客户被删也保留）
-    customer_unit  TEXT,
-    customer_phone TEXT,
-    due_date       TEXT NOT NULL,                     -- 跟进时间 YYYY-MM-DD
-    status         TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','doing','done')),
-    priority       INTEGER NOT NULL DEFAULT 0,
-    remark         TEXT,
-    owner_user_id  INTEGER NOT NULL REFERENCES users(user_id),
-    created_by     INTEGER REFERENCES users(user_id),
-    created_at     TEXT NOT NULL DEFAULT (datetime('now','localtime')),
-    updated_at     TEXT NOT NULL DEFAULT (datetime('now','localtime')),
-    done_at        TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_order_owner  ON order_followups(owner_user_id, due_date);
-CREATE INDEX IF NOT EXISTS idx_order_status ON order_followups(status);
-CREATE INDEX IF NOT EXISTS idx_order_cust   ON order_followups(customer_id);
-
 -- ---------- 客户分级变更流水（统计报表当日/当月分级变化） ----------
 CREATE TABLE IF NOT EXISTS grade_changes (
     change_id   INTEGER PRIMARY KEY AUTOINCREMENT,

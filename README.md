@@ -19,7 +19,6 @@
 | 客户搜索 | 全库关键词模糊搜索（名称/地址/联系人/电话/仪器/产品族/沟通内容） |
 | 新增客户 | 列表内「新增客户」弹窗 |
 | 前台改 / 删 | 每行「编辑 / 删除」，删除为软删除（可恢复） |
-| 订单跟进 | 主菜单「订单跟进」：与待办**功能完全一致、数据完全独立**（独立表 `order_followups`、独立接口 `/api/order-followups`、独立导出 `订单跟进清单_日期.xlsx`）：新建/编辑/删除、关联客户、日/周/月/全部筛选、独立搜索、多选批量、导出、客户名跳详情、到期提醒与侧栏红点 |
 | 待办事项 | 主菜单「待办」：新建/编辑/删除待办，可关联一个客户（自动带出客户名、单位、联系方式）；字段含新建时间、待办时间（逾期标红）、办理状态（等待/办理中/已完结）、待办事项内容；按日/周/月/全部筛选 + 独立搜索框；多选后批量改状态 / 批量删除 / 导出所选；表格可导出当前筛选、搜索结果或多选（`待办清单_日期.xlsx`）；客户名可点击跳转客户详情；**到期提醒**：待办时间已过显示红色「逾期 n 天」，当天显示「今天到期」，3 天内显示橙色「n 天后到期」；侧栏红点=今天及已到期待办数（悬停显示明细） |
 | 新增沟通记录 | 详情页弹窗：时间、内容、**轮次（留空=自动，也可自由填写任意轮次）**、通话结果、**修改客户分级**、下次跟进 |
 | 沟通记录行内编辑 | 客户信息展开面板中，可直接点击修改每条沟通的**内容、日期、通话结果、沟通轮次**（轮次会同步重排）；编辑记录可补录日期 |
@@ -81,7 +80,7 @@ crm_app/
 │  ├─ deps.py             # 登录用户 / 管理员 / 数据范围
 │  ├─ main.py             # 应用装配、页面路由、startup 自检
 │  ├─ selfcheck.py        # ★ 启动自检：未定义全局名 / 导入 / 路由完整性
-│  ├─ routes/             # 接口分层：auth / customers / dashboard / recommend / imports / admin / todos（含订单跟进路由） / tags / exports
+│  ├─ routes/             # 接口分层：auth / customers / dashboard / recommend / imports / admin / todos / tags / exports
 │  └─ services/           # 业务：customer_service / recommend_service / excel_service
 ├─ templates/             # Jinja2：login.html / app.html
 ├─ static/
@@ -142,7 +141,6 @@ crm_app/
 - 附件：`POST /api/communications/{id}/attachments`，`GET/DELETE /api/attachments/{id}`
 - 沟通导出：`GET /api/customers/{id}/communications/export`，`GET /api/export-communications`
 - 待办：`GET/POST /api/todos`（列表返回 `due_count`/`overdue_count`，每条含 `due_state`），`PUT/DELETE /api/todos/{id}`，`POST /api/todos/bulk`（批量改状态/删除），`GET /api/todos/export`（筛选/搜索/多选导出）
-- 订单跟进：接口形状与待办完全一致，前缀换成 `/api/order-followups`（数据表 `order_followups`，与待办互不影响）
 - 报表：`GET /api/reports`（含分级当日/当月升降 `grade_delta`），`GET /api/reports/contacted-today`（今日联系客户清单）
 - 数据范围：所有 GET 接口支持 `?owner=<用户ID>`（仅管理员，只读）
 - 工作台：`GET /api/dashboard`
@@ -160,7 +158,7 @@ python tests/ui_test.py          # Playwright 页面测试（需 pip install pla
 ```
 
 - **启动即自检**：`app/selfcheck.py` 在 FastAPI startup 阶段执行，任何未定义全局名、模块导入失败、路由重复/不可调用，都会让服务**拒绝启动**（历史事故：`tags.py` 用了 `view_user` 却没 import，导致 `/api/tags` 500）。
-- 冒烟覆盖：登录、工作台、客户 CRUD、沟通轮次、标签、待办（含到期 overdue 标记与计数）、订单跟进（CRUD/批量/导出/与待办数据互不影响）、报表/今日联系客户、推荐、导出、导入模板、管理员、只读数据范围、销售隔离（他人客户 404 / 管理员接口 403）、**推荐规则按账号独立与恢复默认**。
+- 冒烟覆盖：登录、工作台、客户 CRUD、沟通轮次、标签、待办（含到期 overdue 标记与计数）、报表/今日联系客户、推荐、导出、导入模板、管理员、只读数据范围、销售隔离（他人客户 404 / 管理员接口 403）、**推荐规则按账号独立与恢复默认**。
 - **工程规范**：[docs/ENGINEERING.md](docs/ENGINEERING.md) —— 影响面检查清单、回归矩阵、发布流程、数据纪律、AI 协作规则；[AGENTS.md](AGENTS.md) 为速查版。
 
 ---

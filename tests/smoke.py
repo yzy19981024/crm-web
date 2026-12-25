@@ -28,7 +28,6 @@ SALES_PASS = os.environ.get("CRM_SALES_PASS", "sales123")
 FAIL = []
 CREATED_CUSTOMERS = []
 CREATED_TODOS = []
-CREATED_ORDERS = []
 CREATED_TAGS = []
 
 
@@ -78,11 +77,6 @@ def cleanup():
     if CREATED_TODOS:
         try:
             call(ADMIN, "/api/todos/bulk", "POST", {"ids": CREATED_TODOS, "action": "delete"})
-        except Exception:
-            pass
-    if CREATED_ORDERS:
-        try:
-            call(ADMIN, "/api/order-followups/bulk", "POST", {"ids": CREATED_ORDERS, "action": "delete"})
         except Exception:
             pass
     for tid in CREATED_TAGS:
@@ -183,35 +177,6 @@ try:
     check(c == 200 and (d.get("due_count") or 0) >= 1 and (d.get("overdue_count") or 0) >= 1,
           f"到期统计 due={d.get('due_count')} overdue={d.get('overdue_count')}")
 
-    print("== 管理员：订单跟进（与待办同一套功能、数据独立） ==")
-    c, d = call(ADMIN, "/api/todos?scope=all&size=2000")
-    todo_total_before = len(d.get("items", [])) if c == 200 else 0
-    c, d = call(ADMIN, "/api/order-followups", "POST", {"title": "冒烟测试订单跟进", "customer_id": cid,
-                                                      "due_date": "2026-12-24"})
-    order_id = d.get("todo_id") if c == 200 else None
-    if order_id:
-        CREATED_ORDERS.append(order_id)
-    check(bool(order_id), f"新建订单跟进 #{order_id}")
-    c, d = call(ADMIN, "/api/order-followups?scope=all&size=2000")
-    check(c == 200 and any(t.get("todo_id") == order_id for t in d.get("items", [])), "订单跟进列表包含新记录")
-    c, d = call(ADMIN, "/api/todos?scope=all&size=2000")
-    check(c == 200 and len(d.get("items", [])) == todo_total_before
-          and not any(t.get("todo_id") == order_id for t in d.get("items", [])), "新增订单跟进不影响待办数据")
-    c, d = call(ADMIN, f"/api/order-followups/{order_id}", "PUT", {"status": "doing"})
-    check(c == 200, "订单跟进改办理中")
-    c, d = call(ADMIN, "/api/order-followups/export?scope=all", raw=True)
-    check(c == 200 and d[:2] == b"PK", "订单跟进导出 xlsx（文件名 订单跟进清单）")
-    c, d = call(ADMIN, "/api/order-followups", "POST", {"title": "冒烟测试订单跟进-到期",
-                                                      "due_date": (date.today() - timedelta(days=1)).isoformat()})
-    od_due = d.get("todo_id") if c == 200 else None
-    if od_due:
-        CREATED_ORDERS.append(od_due)
-    c, d = call(ADMIN, "/api/order-followups?scope=all&size=2000")
-    od_item = next((t for t in d.get("items", []) if t.get("todo_id") == od_due), None) if od_due else None
-    check(bool(od_item and od_item.get("due_state") == "overdue"),
-          f"到期订单跟进标记 due_state={od_item and od_item.get('due_state')}")
-    check(c == 200 and (d.get("due_count") or 0) >= 1, f"订单跟进到期统计 due={d.get('due_count')}")
-
     print("== 管理员：导出 / 模板 / 管理 ==")
     c, d = call(ADMIN, "/api/export?scope=all", raw=True)
     check(c == 200 and d[:2] == b"PK", "全库导出 xlsx")
@@ -237,10 +202,6 @@ try:
         check(c == 200, "只读查看他人待办")
         c, _ = call(ADMIN, f"/api/todos?owner={uid}", "POST", {"title": "只读写入应被拒"}, expect=403)
         check(c == 403, "只读视图写操作 403")
-        c, _ = call(ADMIN, f"/api/order-followups?owner={uid}")
-        check(c == 200, "只读查看他人订单跟进")
-        c, _ = call(ADMIN, f"/api/order-followups?owner={uid}", "POST", {"title": "只读写入应被拒"}, expect=403)
-        check(c == 403, "只读视图写订单跟进 403")
 
     print("== 销售数据隔离 ==")
     if not CREATED_CUSTOMERS:
@@ -261,10 +222,6 @@ try:
         c, d = call(sales, "/api/todos")
         ok_own = c == 200 and all(t.get("owner_user_id") == d.get("user_id") for t in d.get("items", []))
         check(ok_own, "销售只见自己的待办")
-        c, d = call(sales, "/api/order-followups?scope=all&size=2000")
-        check(c == 200 and all(t.get("owner_user_id") == d.get("user_id") for t in d.get("items", []))
-              and not any(t.get("todo_id") == order_id for t in d.get("items", [])),
-              "销售只见自己的订单跟进（看不到管理员新建的）")
 
         print("== 推荐规则：按账号独立 ==")
         c, _ = call(ADMIN, "/api/settings/recommend")
