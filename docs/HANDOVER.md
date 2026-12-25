@@ -189,6 +189,8 @@ crm_app/
 ### 8.7 无感局部刷新（前端约定）
 - `api()` 对非 GET 成功后 `markDataChanged()`（300ms 防抖）→ `refreshAll({force:true})`；每 10s 轮询 `/api/version` 比对签名；窗口 focus/visibility 立即核对。
 - 静默路径**只 patch 变化的行/卡片**（`patchTable/patchRows/patchChildren`），禁止整页 `innerHTML`、禁止出现「加载中」、禁止收起展开面板、刷新后恢复滚动位置。
+- **视图再次进入必须静默**：每个 `renderXxx(silent)` 头部用 `silent = enterView(el, silent); el.dataset.rendered='1';`，`enterView` 发现 `dataset.rendered` 已存在就自动转静默——否则每次点侧栏/标签都会走非静默分支，整页写「加载中…」再重建，肉眼即为闪白。
+- `renderXxx('force')` 是"强制整页重建"的唯一入口（重置筛选/重置显示列/恢复默认规则这类需要同步工具栏控件状态的场景）：它会跳过 `enterView`、跳过「加载中」占位，直接重建外壳。
 - 编辑中（弹窗打开/输入框聚焦）跳过后台刷新，避免覆盖用户输入。
 
 ---
@@ -280,6 +282,7 @@ PYTHON=<python> tools/check_all.sh # 指定解释器（本机默认 python3 可�
 | 7 | 搜索「王君 139…」查不到 | 整串当一个关键字 | 空格分词 AND |
 | 8 | 备注大量缺失 | 用了旧版源 Excel | 以 `2019-2024客户表_整理后(1).xlsx` 重建 |
 | 9 | 同名客户没合并 | 先按「名字+单位」合并 | 改为仅按名字合并 |
+| 10 | 切标签/侧栏时页面整体闪白（每日推荐最明显） | 每次 nav 都走非静默渲染，整页写「加载中…」再重建 | `enterView`+`dataset.rendered` 让再次进入走静默 patch；`force` 专门用于重置类操作 |
 | 10 | 导入只进示例行 | 列名不规范→几乎全 skipped | 导入前检查 + 手动指定客户名称列 |
 | 11 | 服务器没有 sqlite3 命令 | 精简镜像 | 用 `/opt/bj261211-web/.venv/bin/python3.11 -c` |
 | 12 | 本机 python3 缺依赖 | 系统 Python 无 fastapi/playwright | 用 DSH runtime 解释器 |

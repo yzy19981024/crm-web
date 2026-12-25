@@ -48,6 +48,7 @@
 - [ ] `App.*` 全局函数是否被 inline `onclick` 引用？调用点是否同步？
 - [ ] DOM id 是否唯一且带视图前缀（`crow-<prefix>-<id>` / `cdetail-<prefix>-<id>` / `cpanel-<prefix>-<id>`）？多标签页共存时会不会撞 id？
 - [ ] 是否破坏"无感刷新"：静默刷新路径（`renderXxx(silent)`）里不能出现"加载中"占位、不能重建用户正在编辑的输入框、不能丢滚动位置和展开状态。
+- [ ] 新增/修改视图渲染函数是否用了 `enterView(el, silent)` + `el.dataset.rendered='1'`（再次进入自动静默）；需要重建工具栏状态时才用 `renderXxx('force')`。
 - [ ] 静态资源版本号 `?v=` 是否 bump（`templates/app.html`、`templates/login.html` 共 4 处）？改完提醒用户 `Ctrl+F5`。
 - [ ] 用户输入渲染是否统一走 `esc()`（XSS）？
 
