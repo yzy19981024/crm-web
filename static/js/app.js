@@ -225,6 +225,20 @@
 
   /* ---------------- 导航 ---------------- */
   var TABS = [];
+  /* 当前视图写进 URL hash（#/customers、#/detail/C000123），刷新后回到原页面 */
+  var ROUTABLE = ['dashboard', 'customers', 'recommend', 'todos', 'reports', 'today', 'import', 'admin'];
+  function parseHash() {
+    var h = (location.hash || '').replace(/^#\/?/, '');
+    if (!h) return { view: '' };
+    var parts = h.split('/'), v = parts[0];
+    if (v === 'detail') return { view: 'detail', id: decodeURIComponent(parts.slice(1).join('/')) };
+    return { view: ROUTABLE.indexOf(v) >= 0 ? v : '' };
+  }
+  function setHash(p) {
+    var target = '#' + p;
+    if (location.hash === target) return;
+    try { history.replaceState(null, '', target); } catch (e) { location.hash = target; }
+  }
   function nav(view) {
     if (view === 'admin' && USER.role !== 'admin') { toast('需要管理员权限', 'err'); return; }
     if (TABS.indexOf(view) < 0) {
@@ -238,6 +252,7 @@
       TABS.push(view);
     }
     state.currentView = view;
+    setHash('/' + view);
     renderTabbar();
     $$('.nav-item[data-view]').forEach(function (b) { b.classList.toggle('active', b.dataset.view === view); });
     $$('.view').forEach(function (v) { v.classList.add('hidden'); });
@@ -637,6 +652,7 @@
     var same = (state.currentId === id) && !$('#view-detail').classList.contains('hidden');
     var keepY = window.scrollY;
     state.currentId = id;
+    setHash('/detail/' + encodeURIComponent(id));
     $$('.nav-item[data-view]').forEach(function (b) { b.classList.remove('active'); });
     $$('.view').forEach(function (v) { v.classList.add('hidden'); });
     $('#view-detail').classList.remove('hidden');
@@ -1993,7 +2009,17 @@
     ['#sideAva', '#topAva'].forEach(function (s) { var e = $(s); if (e) e.textContent = ava; });
     // 导航绑定
     $$('.nav-item[data-view]').forEach(function (b) { b.addEventListener('click', function () { nav(b.dataset.view); }); });
-    nav('dashboard');
+    var h0 = parseHash();
+    if (h0.view === 'detail' && h0.id) { nav('customers'); openCustomer(h0.id); }
+    else if (h0.view && (h0.view !== 'admin' || USER.role === 'admin')) nav(h0.view);
+    else nav('dashboard');
+    window.addEventListener('hashchange', function () {
+      var h = parseHash();
+      if (h.view === 'detail' && h.id) {
+        if (state.currentId !== h.id) { nav('customers'); openCustomer(h.id); }
+      } else if (h.view && h.view !== state.currentView) nav(h.view);
+      else if (!h.view && state.currentView !== 'dashboard') nav('dashboard');
+    });
     loadOwnerSwitch();
     loadTodoBadge();
     loadSideStats();

@@ -22,6 +22,8 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 STATUSES = ("waiting", "doing", "done")
 STATUS_LABEL = {"waiting": "等待", "doing": "办理中", "done": "已完结"}
+# 列表/导出统一排序：未完结（等待/办理中）在前，已完结沉底；同组内按待办时间升序、编号升序
+DONE_LAST_SQL = " ORDER BY CASE t.status WHEN 'done' THEN 1 ELSE 0 END, t.due_date, t.todo_id"
 
 
 def _week_range(today: date):
@@ -71,7 +73,7 @@ def list_todos(scope: str = "all", status: str = "", q: str = "", owner: str = "
                        c.last_communication_date, c.grade
                 FROM todos t LEFT JOIN customers c ON c.customer_id=t.customer_id
                 WHERE 1=1{sql}
-                ORDER BY t.due_date ASC, t.todo_id ASC
+                {DONE_LAST_SQL}
                 LIMIT ?""", args + [size]).fetchall()]
         today_iso = date.today().isoformat()
         for it in items:
@@ -250,14 +252,14 @@ def export_todos(scope: str = "all", status: str = "", q: str = "", ids: str = "
             items = [dict(r) for r in conn.execute(
                 f"""SELECT t.*, c.customer_unit live_unit, c.phone_raw live_phone FROM todos t
                     LEFT JOIN customers c ON c.customer_id=t.customer_id
-                    WHERE t.todo_id IN ({iq}) AND t.owner_user_id=? ORDER BY t.due_date, t.todo_id""",
+                    WHERE t.todo_id IN ({iq}) AND t.owner_user_id=?{DONE_LAST_SQL}""",
                 id_list + [su["user_id"]]).fetchall()]
         else:
             sql, args = _where(su, scope, status, q)
             items = [dict(r) for r in conn.execute(
                 f"""SELECT t.*, c.customer_unit live_unit, c.phone_raw live_phone FROM todos t
                     LEFT JOIN customers c ON c.customer_id=t.customer_id
-                    WHERE 1=1{sql} ORDER BY t.due_date, t.todo_id""", args).fetchall()]
+                    WHERE 1=1{sql}{DONE_LAST_SQL}""", args).fetchall()]
     wb = Workbook(); ws = wb.active; ws.title = "待办清单"
     today_iso = date.today().isoformat()
     cols = ["序号", "客户名称", "客户单位", "客户联系方式", "待办标题", "新建时间", "待办时间",

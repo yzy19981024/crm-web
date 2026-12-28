@@ -192,6 +192,8 @@ crm_app/
 - **视图再次进入必须静默**：每个 `renderXxx(silent)` 头部用 `silent = enterView(el, silent); el.dataset.rendered='1';`，`enterView` 发现 `dataset.rendered` 已存在就自动转静默——否则每次点侧栏/标签都会走非静默分支，整页写「加载中…」再重建，肉眼即为闪白。
 - `renderXxx('force')` 是"强制整页重建"的唯一入口（重置筛选/重置显示列/恢复默认规则这类需要同步工具栏控件状态的场景）：它会跳过 `enterView`、跳过「加载中」占位，直接重建外壳。
 - 编辑中（弹窗打开/输入框聚焦）跳过后台刷新，避免覆盖用户输入。
+- **当前页面写进 URL hash**：`#/customers`、`#/todos`、`#/detail/C000074`（`setHash` 用 `history.replaceState`，不产生浏览器历史）；`DOMContentLoaded` 按 hash 恢复视图/客户详情，`hashchange` 响应前进后退。刷新（F5）不再跳回工作台。
+- 待办排序：`DONE_LAST_SQL`（`ORDER BY CASE t.status WHEN 'done' THEN 1 ELSE 0 END, t.due_date, t.todo_id`）——已完结统一沉底，列表与导出共用。
 
 ---
 
