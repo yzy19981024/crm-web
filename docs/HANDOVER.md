@@ -100,7 +100,7 @@ crm_app/
 | `communication_attachments` | 沟通附件 | 文件落 `data/uploads/attachments/` |
 | `todos` | 待办 | `status=waiting\|doing\|done`；`due_date`；冗余客户名/单位/电话；`owner_user_id`；`todo_title` 待办标题（显示在客户名称下方，可空；老数据为 NULL） |
 | `app_settings` | 配置 | `recommend.rules`（系统默认规则）、`recommend.rules.user.<uid>`（某账号自定义规则，未自定义回退默认） |
-| `recommend_snapshots` | 每日推荐快照 | `(snapshot_date,user_id,customer_id,rank,rules_hash)`；当天名单不递补；读取时按当前规则复核，客户资料被改到不符合的移出显示（当天联系过的保留） |
+| `recommend_snapshots` | 每日推荐快照 | `(snapshot_date,user_id,customer_id,rank,rules_hash)`；当天名单不递补；读取时按当前规则复核，客户资料被改到不符合的移出显示（当天联系过的保留）；自动保留最近 60 天，更早的在新名单生成时清理 |
 | `export_counters` | 导出流水号 | 键如 `2026-12-24|客户沟通记录`，用于 `（1）（2）…` 命名 |
 | `audit_logs` | 操作日志 | `log_action()` 写入，管理员中心「操作日志」可查 |
 

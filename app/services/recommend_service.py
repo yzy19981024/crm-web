@@ -201,8 +201,8 @@ def compute(user, today=None, limit=None):
             (today, uid, rh)).fetchall()
         ids = [r["customer_id"] for r in snap]
         if ids and limit is None:
-            # 名单固定不递补，但要复核：客户被修改后（改分级/改电话/新增或修改沟通记录/
-            # 删除归档等）已不符合当前规则条件的，从今日名单中剔除，且不补新客户。
+            # 名单固定不递补，但要复核：客户资料被修改后（改分级/改电话/删除归档等）
+            # 已不符合当前规则条件的，从今日名单中剔除，且不补新客户；当天联系过的保留。
             ids = _prune(conn, ids, base, params, rules, today)
             data = _items_by_ids(conn, ids, today)
             return data, rules, total
@@ -212,6 +212,8 @@ def compute(user, today=None, limit=None):
             order_sql = " ORDER BY CASE grade WHEN 'A' THEN 1 WHEN 'B' THEN 2 WHEN 'C' THEN 3 ELSE 4 END, gap_days DESC"
         data = rows(conn.execute(base + order_sql + " LIMIT ?", params + [cap]))
         if limit is None:
+            # 过期快照定期清理，避免表无限增长（只保留最近 60 天）
+            conn.execute("DELETE FROM recommend_snapshots WHERE snapshot_date < date(?, '-60 day')", (today,))
             conn.execute("DELETE FROM recommend_snapshots WHERE snapshot_date=? AND user_id=?", (today, uid))
             for i, r in enumerate(data, start=1):
                 conn.execute(
