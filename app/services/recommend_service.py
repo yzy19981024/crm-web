@@ -5,8 +5,9 @@
 系统级 recommend.rules 仅作为新账号的默认基线。
 
 当日推荐名单会写入 recommend_snapshots 固定下来：
-今日联系过的客户不会从名单里消失，也不会递补新客户；
-只有重新保存推荐规则（或进入新的一天）才会重新生成。
+名单当天不递补新客户，只有重新保存推荐规则（或进入新的一天）才会重新生成；
+但客户资料被修改后（改分级、改电话、删除归档等）已不符合当前规则的，
+会即时从名单中移除显示（不补位）；当天联系过的客户仍保留。
 """
 import hashlib
 import json
@@ -147,11 +148,45 @@ def _items_by_ids(conn, ids, today):
     return [found[i] for i in ids if i in found]
 
 
+def _prune(conn, ids, base, params, rules, today):
+    """复核今日快照名单，客户资料被修改后不再符合条件的移出显示（不递补新客户）。
+
+    只做显示层过滤，不删除快照行：
+    - 保留快照行可避免“名单被清空后触发重新生成 → 新客户递补进来”；
+    - 当天联系过的客户仍保留（名单固定、联系后不减），只有资料/状态被改到
+      不符合规则（改分级、改电话、删除归档等）才会被移出；改回符合条件会重新出现。
+    """
+    if not ids:
+        return ids
+    ph = ",".join(["?"] * len(ids))
+    still = set()
+    for r in rows(conn.execute(
+            f"SELECT customer_id FROM ({base}) WHERE customer_id IN ({ph})", params + ids)):
+        still.add(r["customer_id"])
+    drop = [i for i in ids if i not in still]
+    if not drop:
+        return ids
+    # 当天联系过的客户：距今天数为 0，属于“今天已联系”的正常状态，不从名单里消失
+    grades = rules.get("include_grades") or ["A", "B"]
+    gph = ",".join(["?"] * len(grades))
+    cond = f"status='active' AND grade IN ({gph}) AND last_communication_date=?"
+    args = list(grades) + [today]
+    if rules.get("exclude_no_phone", True):
+        cond += " AND phone_normalized<>'' "
+    dph = ",".join(["?"] * len(drop))
+    keep = set()
+    for r in rows(conn.execute(
+            f"SELECT customer_id FROM customers WHERE customer_id IN ({dph}) AND {cond}", drop + args)):
+        keep.add(r["customer_id"])
+    return [i for i in ids if i in still or i in keep]
+
+
 def compute(user, today=None, limit=None):
     """返回 (今日列表, 规则, 候选总数)。
 
-    当日名单首次生成后写入快照：不因客户被联系而减少，也不递补新客户；
-    重新保存推荐规则或跨天后按新规则重新生成。
+    当日名单首次生成后写入快照：不递补新客户，重新保存推荐规则或跨天才重新生成；
+    读取时按当前规则复核：资料被改到不再符合条件（分级/电话/状态等）的移出显示；
+    当天联系过的客户保留（联系后名单不减），都不补位。
     """
     rules = load_rules(user)
     rh = rules_hash(rules)
@@ -166,6 +201,9 @@ def compute(user, today=None, limit=None):
             (today, uid, rh)).fetchall()
         ids = [r["customer_id"] for r in snap]
         if ids and limit is None:
+            # 名单固定不递补，但要复核：客户被修改后（改分级/改电话/新增或修改沟通记录/
+            # 删除归档等）已不符合当前规则条件的，从今日名单中剔除，且不补新客户。
+            ids = _prune(conn, ids, base, params, rules, today)
             data = _items_by_ids(conn, ids, today)
             return data, rules, total
         if rules.get("order") == "days_then_grade":

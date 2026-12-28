@@ -255,6 +255,26 @@ try:
         check(d["rules"]["last_contact_days"] == orig_sales.get("last_contact_days"), "管理员改规则不影响销售账号")
         c, _ = call(ADMIN, "/api/settings/recommend", "PUT", orig_admin)
         check(c == 200, "管理员规则恢复")
+        # 名单复核：客户被修改后不再符合规则的即时移出显示、且不补位（2026-12-28 回归）
+        if cid:
+            pr = dict(orig_admin); pr.update({"include_grades": ["A", "B"], "last_contact_days": 0, "daily_limit": 5,
+                                             "exclude_no_phone": True, "include_never_contact": False})
+            c, _ = call(ADMIN, "/api/settings/recommend", "PUT", pr)
+            check(c == 200, "推荐复核：保存临时规则")
+            c, d = call(ADMIN, "/api/recommend")
+            check(cid in [x["customer_id"] for x in d.get("items", [])], "推荐复核：名单包含测试客户")
+            c, _ = call(ADMIN, f"/api/customers/{q(cid)}", "PUT", {"grade": "C"})
+            check(c == 200, "推荐复核：改分级 A->C")
+            c, d = call(ADMIN, "/api/recommend")
+            check(cid not in [x["customer_id"] for x in d.get("items", [])] and d.get("count") == 0,
+                  "推荐复核：不符合条件后即时移出显示且不补位")
+            c, d = call(ADMIN, "/api/customers?keyword=" + q("冒烟测试客户"))
+            check(c == 200, "推荐复核：客户仍可正常查询")
+            c, _ = call(ADMIN, f"/api/customers/{q(cid)}", "PUT", {"grade": "B"})
+            c, d = call(ADMIN, "/api/recommend")
+            check(cid in [x["customer_id"] for x in d.get("items", [])], "推荐复核：改回符合条件后重新出现")
+            c, _ = call(ADMIN, "/api/settings/recommend", "PUT", orig_admin)
+            check(c == 200, "推荐复核：规则恢复")
         stmp = dict(orig_sales); stmp["last_contact_days"] = int(orig_sales.get("last_contact_days", 30)) + 5
         c, _ = call(sales, "/api/settings/recommend", "PUT", stmp)
         check(c == 200, "普通账号可保存自己的推荐规则")

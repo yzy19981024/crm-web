@@ -100,7 +100,7 @@ crm_app/
 | `communication_attachments` | 沟通附件 | 文件落 `data/uploads/attachments/` |
 | `todos` | 待办 | `status=waiting\|doing\|done`；`due_date`；冗余客户名/单位/电话；`owner_user_id`；`todo_title` 待办标题（显示在客户名称下方，可空；老数据为 NULL） |
 | `app_settings` | 配置 | `recommend.rules`（系统默认规则）、`recommend.rules.user.<uid>`（某账号自定义规则，未自定义回退默认） |
-| `recommend_snapshots` | 每日推荐快照 | `(snapshot_date,user_id,customer_id,rank,rules_hash)`；当天名单冻结、不递补 |
+| `recommend_snapshots` | 每日推荐快照 | `(snapshot_date,user_id,customer_id,rank,rules_hash)`；当天名单不递补；读取时按当前规则复核，客户资料被改到不符合的移出显示（当天联系过的保留） |
 | `export_counters` | 导出流水号 | 键如 `2026-12-24|客户沟通记录`，用于 `（1）（2）…` 命名 |
 | `audit_logs` | 操作日志 | `log_action()` 写入，管理员中心「操作日志」可查 |
 
@@ -178,7 +178,7 @@ crm_app/
 
 ### 8.5 每日推荐
 - 规则字段：距最后沟通 ≥N 天、包含分级、每日上限、排除无电话、包含从未联系、排序策略。
-- **当日名单快照冻结**：同账号同规则当天不再重算，联系客户后名单不减、不递补；**保存规则**或点「恢复默认」后重算。
+- **当日名单固定、不递补**：同账号同规则当天不再生成新候选，**保存规则**或点「恢复默认」后重算；名单读取时按当前规则**复核**，客户**资料**被修改后（改分级、改电话、删除归档等）不再符合条件的会即时移出显示（快照行保留，不触发补位；改回符合条件的会重新出现）。**当天联系过的客户仍保留**——新增当天沟通记录不会把客户挤出名单，符合「联系后名单不减」的既定口径。
 - 规则按账号独立保存；系统默认规则是未自定义账号的默认值（`app_settings.recommend.rules`）。
 
 ### 8.6 待办

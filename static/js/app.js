@@ -268,6 +268,8 @@
     else if (view === 'today') renderToday();
     else if (view === 'import') renderImport();
     else if (view === 'admin') renderAdmin();
+    // 推荐/工作台视图内部会用自己的数据刷新徽标，其它视图切过来时补刷一次
+    if (view !== 'recommend' && view !== 'dashboard') loadRecBadge();
   }
   function tabFits(view) {
     var bar = $('#tabbar'); if (!bar) return true;
@@ -344,6 +346,7 @@
       else if (v === 'today') { if (!$('#view-today').classList.contains('hidden')) await renderToday(true); }
       else if (v === 'todos') { if (!$('#view-todos').classList.contains('hidden')) await renderTodos(true); }
       loadTodoBadge();
+      loadRecBadge();
     } catch (e) {}
     finally { _refreshing = false; _dirty = false; }
     window.scrollTo(0, y);
@@ -446,8 +449,21 @@
       '</div>' +
       '<div class="card" style="margin-top:14px"><div class="card-h"><b>今日推荐 TOP 5</b><span class="sub">规则：距最后沟通 ≥ ' + (d.rules.last_contact_days) + ' 天 · ' + (d.rules.include_grades || []).join('/') + ' 级 · 每日上限 ' + d.rules.daily_limit + '</span><button class="link" onclick="App.nav(\'recommend\')">查看全部 →</button></div>' +
         '<div class="card-b" style="padding:0"><div class="table-wrap"><table class="table"><thead><tr><th>客户名称</th><th>省市</th><th>分级</th><th>最近沟通</th><th>距今天数</th></tr></thead><tbody>' + recRows + '</tbody></table></div></div></div>', silent);
-    var _rb = $('#recBadge');
-    if (_rb) { var _rn = d.recommend_count || 0; _rb.textContent = _rn > 99 ? '99+' : _rn; _rb.classList.toggle('hidden', _rn === 0); }
+    setRecBadge(d.recommend_count || 0);
+  }
+  function setRecBadge(n, total) {
+    var b = $('#recBadge'); if (!b) return;
+    n = n || 0;
+    b.textContent = n > 99 ? '99+' : n;
+    b.title = '今日推荐 ' + n + ' 位' + (total != null ? '（候选 ' + total + ' 位）' : '');
+    b.classList.toggle('hidden', n === 0);
+  }
+  async function loadRecBadge() {
+    var b = $('#recBadge'); if (!b) return;
+    try {
+      var d = await api('/api/recommend');
+      setRecBadge(d.count != null ? d.count : (d.items || []).length, d.total);
+    } catch (e) {}
   }
   function kpi(bg, color, icon, val, label, delta, dcolor) {
     return '<div class="kpi"><div class="ico" style="background:' + bg + ';color:' + color + '">' + iconSvg(icon) + '</div>' +
@@ -982,6 +998,12 @@
     var d;
     try { d = await api('/api/customers/' + encodeURIComponent(cid)); }
     catch (e) { return reloadCurrent(); }
+    // 每日推荐名单：客户资料/沟通被修改后可能已不符合推荐规则 -> 重算名单（不合格的即时移出显示，不补位）
+    if (state.currentView === 'recommend' && $('#view-recommend') && !$('#view-recommend').classList.contains('hidden')) {
+      await renderRecommend(true);
+      cancelSoonRefresh(); loadSideStats(); syncVersion(true); _dirty = false;
+      return;
+    }
     state.currentCustomer = d.customer; window.__curComms = d.communications;
     if (!$('#view-detail').classList.contains('hidden') && state.currentId === cid) {
       return openCustomer(cid);   // 详情页：重渲染但保留滚动位置
@@ -1139,6 +1161,7 @@
     }
     else el.innerHTML = fullHtml;
     window.__recGrades = (rules.include_grades || []).slice();
+    setRecBadge(d.count, d.total);
     renderRecommendTable();
   }
 
@@ -2022,9 +2045,10 @@
     });
     loadOwnerSwitch();
     loadTodoBadge();
+    loadRecBadge();
     loadSideStats();
     startAutoRefresh();
-    setInterval(function () { if (!document.hidden) { loadSideStats(); loadTodoBadge(); } }, 30000);
+    setInterval(function () { if (!document.hidden) { loadSideStats(); loadTodoBadge(); loadRecBadge(); } }, 30000);
     killAutocomplete();
     new MutationObserver(function (ms) { ms.forEach(function () { killAutocomplete(); }); })
       .observe(document.getElementById('modalRoot') || document.body, { childList: true, subtree: true });
