@@ -125,6 +125,9 @@ try:
     check(c == 200 and isinstance(d.get("provinces"), list), "客户筛选项")
     c, d = call(ADMIN, "/api/reports")
     check(c == 200 and "kpis" in d and "grade_delta" in d, "统计报表（含分级升降）")
+    st = d.get("sales_trend")
+    check(isinstance(st, list) and "sales_trend_total" in d and "owners" not in d,
+          "统计报表：销售/回款/未回款与利润/应发提成月趋势 + 总计（已移除负责人分布）")
     c, d = call(ADMIN, "/api/reports/contacted-today")
     check(c == 200 and "items" in d, f"今日联系客户 {d.get('count')} 条")
     c, d = call(ADMIN, "/api/recommend")

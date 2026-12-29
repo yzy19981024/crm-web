@@ -90,16 +90,53 @@ def reports(owner: str = "", user=Depends(get_current_user)):
                     out[r[0]]["down"] = r[1]
             return out
         grade_delta = {"today": _delta("today"), "month": _delta("month")}
-        owners = [dict(k=r[0] or "未分配", v=r[1]) for r in conn.execute(
-            f"SELECT u.display_name,COUNT(c.customer_id) FROM customers c LEFT JOIN users u ON u.user_id=c.owner_user_id "
-            f"WHERE c.status='active'{sw} GROUP BY c.owner_user_id ORDER BY COUNT(c.customer_id) DESC", sa).fetchall()]
+        # 销售/回款/利润趋势（按客户合同日期归月；回款=当月合同明细已收金额，未回款=差额未收）
+        sws, _ = _scope(user, "s")
+        st = conn.execute(
+            f"""SELECT substr(s.contract_date,1,7) k,
+                    SUM(COALESCE(s.sale_amount,0)) sales,
+                    SUM(COALESCE(s.receive_amount,0)) recv,
+                    SUM(CASE WHEN COALESCE(s.receive_amount,0) < COALESCE(s.sale_amount,0)
+                             THEN COALESCE(s.sale_amount,0)-COALESCE(s.receive_amount,0) ELSE 0 END) unpaid,
+                    SUM(COALESCE(s.profit,0)) profit,
+                    SUM(COALESCE(s.commission_payable,0)) commission
+                FROM sales_details s
+                WHERE s.contract_date IS NOT NULL AND s.contract_date <> ''{sws}
+                GROUP BY k ORDER BY k""", sa).fetchall()
+        sales_total = {
+            "sales": round(sum(r["sales"] for r in st), 2),
+            "receive": round(sum(r["recv"] for r in st), 2),
+            "unpaid": round(sum(r["unpaid"] for r in st), 2),
+            "profit": round(sum(r["profit"] for r in st), 2),
+            "commission": round(sum(r["commission"] for r in st), 2),
+        }
+        sales_trend = []
+        if st:
+            by = {r["k"]: r for r in st}
+            y, m = int(st[0]["k"][:4]), int(st[0]["k"][5:7])
+            ey, em = int(st[-1]["k"][:4]), int(st[-1]["k"][5:7])
+            while (y, m) <= (ey, em):
+                k = f"{y:04d}-{m:02d}"
+                r = by.get(k)
+                sales_trend.append({
+                    "k": k,
+                    "sales": round(r["sales"], 2) if r else 0,
+                    "receive": round(r["recv"], 2) if r else 0,
+                    "unpaid": round(r["unpaid"], 2) if r else 0,
+                    "profit": round(r["profit"], 2) if r else 0,
+                    "commission": round(r["commission"], 2) if r else 0,
+                })
+                m += 1
+                if m > 12:
+                    y, m = y + 1, 1
     return {
         "kpis": {"total_customers": total, "total_communications": comm_total, "no_comm_customers": no_comm,
                  "avg_comm": round(comm_total / max(1, total - no_comm), 2)},
         "grade": grade, "province": prov, "source": source, "trend": trend, "comm_dist": comm_dist,
         "contact_result": result, "gap_dist": gap_dist, "top_customers": top,
         "grade_delta": grade_delta,
-        "owners": owners,
+        "sales_trend": sales_trend,
+        "sales_trend_total": sales_total,
         "today_contacted": today, "month_contacted": month,
         "today": __import__("datetime").date.today().isoformat(),
         "month": __import__("datetime").date.today().strftime("%Y-%m"),

@@ -1935,6 +1935,26 @@
       var max = Math.max.apply(null, list.map(function (x) { return x.v; }).concat([1]));
       return list.map(function (x) { var h = Math.max(6, Math.round(x.v / max * 140)); return '<div class="bar"><span class="bar-val">' + x.v + '</span><i style="height:' + h + 'px"></i><em>' + esc(String(x.k).slice(-2)) + '</em></div>'; }).join('');
     }
+    function mtChart(list, series, total) {
+      var rows = list || [];
+      var max = 1;
+      rows.forEach(function (r) { series.forEach(function (s2) { var v = Number(r[s2.key] || 0); if (v > max) max = v; }); });
+      var body = rows.length ? rows.map(function (r) {
+        var cols = series.map(function (s2) {
+          var v = Number(r[s2.key] || 0);
+          var h = Math.max(3, Math.round(v / max * 140));
+          return '<i style="height:' + h + 'px;background:' + s2.color + '" title="' + esc(r.k + ' ' + s2.label + '：¥' + v.toFixed(2)) + '"></i>';
+        }).join('');
+        return '<div class="mgroup"><div class="mcols">' + cols + '</div><em>' + esc(String(r.k).slice(-2)) + '月</em></div>';
+      }).join('') : '<div class="empty">暂无销售数据</div>';
+      var legend = '<div class="mle">' + series.map(function (s2) {
+        return '<span><i class="sw" style="background:' + s2.color + '"></i>' + s2.label + '</span>';
+      }).join('') + '</div>';
+      var foot = '<div class="mfoot">' + series.map(function (s2) {
+        return '<span>' + s2.label + '<b>¥' + Number((total || {})[s2.key] || 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 }) + '</b></span>';
+      }).join('') + '</div>';
+      return legend + '<div class="mbars">' + body + '</div>' + foot;
+    }
     var g = {}; (d.grade || []).forEach(function (x) { g[x.k] = x.v; });
     var tot = (d.grade || []).reduce(function (s, x) { return s + x.v; }, 0);
     var gd = d.grade_delta || {};
@@ -1981,10 +2001,13 @@
       '</div>' +
       '<div class="grid2" style="margin-top:14px"><div class="card"><div class="card-h"><b>沟通趋势（按月）</b></div><div class="card-b"><div class="bars">' + bars(d.trend) + '</div></div></div>' +
         '<div class="card"><div class="card-h"><b>客户分级分布</b><span class="sub">共 ' + tot + ' 位</span></div><div class="card-b" style="display:flex;align-items:center;gap:24px;flex-wrap:wrap">' + donut + '<div class="legend legend-g">' + gradeLegend('#e5484d', 'A', 'A 级', g.A || 0) + gradeLegend('#f79009', 'B', 'B 级', g.B || 0) + gradeLegend('#2463eb', 'C', 'C 级', g.C || 0) + gradeLegend('#c7cfdb', 'D', 'D 级', g.D || 0) + '</div></div></div></div>' +
+      '<div class="grid2" style="margin-top:14px"><div class="card"><div class="card-h"><b>销售 / 回款 / 未回款（按月）</b><span class="sub">按客户合同日期归月；回款=当月合同明细已收金额</span></div><div class="card-b">' +
+        mtChart(d.sales_trend, [{ key: 'sales', label: '销售金额', color: '#2463eb' }, { key: 'receive', label: '回款金额', color: '#12b76a' }, { key: 'unpaid', label: '未回款金额', color: '#f79009' }], d.sales_trend_total) + '</div></div>' +
+        '<div class="card"><div class="card-h"><b>利润 / 应发提成（按月）</b><span class="sub">按客户合同日期归月</span></div><div class="card-b">' +
+        mtChart(d.sales_trend, [{ key: 'profit', label: '利润', color: '#7a5af8' }, { key: 'commission', label: '应发提成', color: '#e5484d' }], d.sales_trend_total) + '</div></div></div>' +
       '<div class="grid2" style="margin-top:14px"><div class="card"><div class="card-h"><b>省份分布</b></div><div class="card-b">' + hbars(d.province) + '</div></div><div class="card"><div class="card-h"><b>沟通次数分布</b></div><div class="card-b">' + hbars(d.comm_dist) + '</div></div></div>' +
       '<div class="grid2" style="margin-top:14px"><div class="card"><div class="card-h"><b>通话结果分布</b></div><div class="card-b">' + hbars(d.contact_result) + '</div></div><div class="card"><div class="card-h"><b>距最后沟通天数分布</b></div><div class="card-b">' + hbars(d.gap_dist) + '</div></div></div>' +
-      '<div class="grid2" style="margin-top:14px"><div class="card"><div class="card-h"><b>客户来源分布</b></div><div class="card-b">' + hbars(d.source) + '</div></div><div class="card"><div class="card-h"><b>沟通最活跃客户 TOP</b></div><div class="card-b" style="padding:0"><div class="table-wrap"><table class="table"><thead><tr><th>客户</th><th>分级</th><th>沟通次数</th></tr></thead><tbody>' + top + '</tbody></table></div></div></div></div>' +
-      ((d.owners && d.owners.length) ? '<div class="card" style="margin-top:14px"><div class="card-h"><b>负责人客户分布</b></div><div class="card-b">' + hbars(d.owners) + '</div></div>' : ''), silent);
+      '<div class="grid2" style="margin-top:14px"><div class="card"><div class="card-h"><b>客户来源分布</b></div><div class="card-b">' + hbars(d.source) + '</div></div><div class="card"><div class="card-h"><b>沟通最活跃客户 TOP</b></div><div class="card-b" style="padding:0"><div class="table-wrap"><table class="table"><thead><tr><th>客户</th><th>分级</th><th>沟通次数</th></tr></thead><tbody>' + top + '</tbody></table></div></div></div></div>', silent);
   }
 
   /* ---------------- 销售明细（客户 → 订单 → 商品） ---------------- */
