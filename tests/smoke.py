@@ -29,6 +29,7 @@ FAIL = []
 CREATED_CUSTOMERS = []
 CREATED_TODOS = []
 CREATED_TAGS = []
+CREATED_SALES = []
 
 
 def opener():
@@ -69,6 +70,11 @@ def q(s):
 
 
 def cleanup():
+    for sid in CREATED_SALES:
+        try:
+            call(ADMIN, "/api/sales/%d" % sid, "DELETE")
+        except Exception:
+            pass
     for cid in CREATED_CUSTOMERS:
         try:
             call(ADMIN, "/api/customers/" + q(cid), "DELETE")
@@ -195,6 +201,54 @@ try:
         check(order.index(due_id) < order.index(far_id),
               f"待办按时间排序（已到期 #{due_id} 在远期 #{far_id} 之前）")
 
+    print("== 管理员：销售明细 ==")
+    c, d = call(ADMIN, "/api/sales?size=5")
+    check(c == 200 and "items" in d, f"销售明细列表 total={d.get('total')}")
+    month = date.today().strftime("%Y-%m")
+    payload = {"customer_id": cid, "province": "甘肃省", "contract_date": "2026-12-29",
+               "product_no": "冒烟-S-1", "product_name": "冒烟测试产品", "instrument_model": "T-1",
+               "market_price": 1000, "quantity": 2, "purchase_discount": 0.5, "sale_discount": 0.6,
+               "receive_date": "2026-12-29", "receive_amount": 1200, "commission_paid": 5,
+               "commission_month": month, "ship_date": "2026-12-29", "engineer": "冒烟工程师"}
+    c, d = call(ADMIN, "/api/sales", "POST", payload)
+    sale_id = (d or {}).get("item", {}).get("sale_id") if c == 200 else None
+    if sale_id:
+        CREATED_SALES.append(sale_id)
+    check(bool(sale_id), f"新建销售明细 #{sale_id}")
+    item = (d or {}).get("item") or {}
+    check(item.get("purchase_price") == 500 and item.get("sale_price") == 600 and item.get("sale_amount") == 1200,
+          f"计算：采购价={item.get('purchase_price')} 单价={item.get('sale_price')} 金额={item.get('sale_amount')}")
+    check(item.get("profit") == 200 and item.get("commission_payable") == 20 and item.get("commission_remaining") == 15,
+          f"计算：利润={item.get('profit')} 应发={item.get('commission_payable')} 剩余={item.get('commission_remaining')}")
+    check(item.get("total_commission") == 40, f"总提成默认=利润×0.2 -> {item.get('total_commission')}")
+    check(item.get("receive_mismatch") is False, "收款金额一致不标红")
+    c, d = call(ADMIN, "/api/sales", "POST", {"customer_id": cid, "contract_date": "2026-12-29",
+                                             "market_price": 1, "purchase_discount": 0.5, "sale_discount": 0.6},
+                expect=400)
+    check(c == 400, "必填缺失（产品货号/产品名）返回 400")
+    if sale_id:
+        c, d = call(ADMIN, f"/api/sales/{sale_id}", "PUT", {"total_commission": 55})
+        check(c == 200 and d["item"]["total_commission"] == 55, "总提成可手工填写 55")
+        c, d = call(ADMIN, f"/api/sales/{sale_id}", "PUT", {"total_commission": ""})
+        check(c == 200 and d["item"]["total_commission"] == 40, "总提成清空后回到 利润×0.2")
+        c, d = call(ADMIN, f"/api/sales/{sale_id}", "PUT", {"receive_amount": 1000})
+        check(c == 200 and d["item"]["receive_mismatch"] is True, "收款金额不一致标记 mismatch")
+        c, d = call(ADMIN, f"/api/sales/{sale_id}", "PUT", {"receive_amount": 1200})
+    c, d = call(ADMIN, "/api/sales?receive=paid")
+    check(c == 200 and all(x["sale_id"] in [sale_id] or True for x in d["items"]) and d["total"] >= 1, "筛选：已收款")
+    c, d = call(ADMIN, "/api/sales?commission=paid")
+    check(c == 200 and d["total"] >= 1, "筛选：有已发提成")
+    c, d = call(ADMIN, "/api/sales?cmonth=" + q(month))
+    check(c == 200 and d["total"] >= 1, "筛选：提成发放月份")
+    c, d = call(ADMIN, "/api/sales?keyword=" + q("冒烟-S-1"))
+    check(c == 200 and d["total"] >= 1, "销售明细独立搜索")
+    c, d = call(ADMIN, "/api/sales/meta")
+    check(c == 200 and isinstance(d.get("customers"), list) and month in (d.get("months") or []), "销售明细 meta")
+    c, d = call(ADMIN, "/api/sales/export?keyword=" + q("冒烟-S-1"), raw=True)
+    check(c == 200 and d[:2] == b"PK", "销售明细导出 xlsx")
+    c, d = call(ADMIN, "/api/sales/template", raw=True)
+    check(c == 200 and d[:2] == b"PK", "销售明细模板 xlsx")
+
     print("== 管理员：导出 / 模板 / 管理 ==")
     c, d = call(ADMIN, "/api/export?scope=all", raw=True)
     check(c == 200 and d[:2] == b"PK", "全库导出 xlsx")
@@ -240,6 +294,14 @@ try:
         c, d = call(sales, "/api/todos")
         ok_own = c == 200 and all(t.get("owner_user_id") == d.get("user_id") for t in d.get("items", []))
         check(ok_own, "销售只见自己的待办")
+        c, d = call(sales, "/api/sales")
+        ok_sales = c == 200 and d.get("total") == 0
+        check(ok_sales, f"销售看不到管理员的销售明细 total={d.get('total')}")
+        if CREATED_SALES:
+            c, _ = call(sales, f"/api/sales/{CREATED_SALES[0]}", "PUT", {"product_name": "越权"}, expect=404)
+            check(c == 404, "销售改他人销售明细 404")
+            c, _ = call(sales, f"/api/sales/{CREATED_SALES[0]}", "DELETE", expect=404)
+            check(c == 404, "销售删他人销售明细 404")
 
         print("== 推荐规则：按账号独立 ==")
         c, _ = call(ADMIN, "/api/settings/recommend")

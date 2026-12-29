@@ -8,7 +8,7 @@ from fastapi.templating import Jinja2Templates
 
 from app.config import APP_NAME, APP_VERSION, DEFAULT_RECOMMEND_RULES, PROJECT_DIR
 from app.database import db, init_db
-from app.routes import admin, attachments, auth, backup, customers, dashboard, exports, imports, recommend, reports, tags, todos
+from app.routes import admin, attachments, auth, backup, customers, dashboard, exports, imports, recommend, reports, sales, tags, todos
 from app.selfcheck import check_package, check_routes, format_issues
 
 logger = logging.getLogger("uvicorn.error")  # 与 uvicorn 同一条日志通道，startup 日志可见
@@ -17,7 +17,7 @@ app = FastAPI(title=APP_NAME, version=APP_VERSION)
 app.mount("/static", StaticFiles(directory=str(PROJECT_DIR / "static")), name="static")
 templates = Jinja2Templates(directory=str(PROJECT_DIR / "templates"))
 
-for r in (auth, customers, dashboard, recommend, imports, admin, attachments, exports, reports, backup, tags, todos):
+for r in (auth, customers, dashboard, recommend, imports, admin, attachments, exports, reports, backup, tags, todos, sales):
     app.include_router(r.router)
 
 

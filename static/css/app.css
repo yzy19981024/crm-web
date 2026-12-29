@@ -479,3 +479,19 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}
 .td-row.due-row td{background:#fffaf2}
 .td-row.due-row:hover td{background:#fff4e3}
 .due-now{color:#e5484d;font-weight:600}
+
+/* ---------- 销售明细 ---------- */
+.sale-table{min-width:1500px}
+.sale-row td{font-size:12.5px;white-space:nowrap;vertical-align:middle}
+.sale-row td:hover{background:#f7faff}
+.sale-computed{color:#4a5a73;background:#f2f5fa;border:1px dashed #dde4ef;border-radius:5px;padding:1px 6px;font-variant-numeric:tabular-nums}
+.sale-mismatch{color:#e5484d!important;font-weight:600}
+.sale-mismatch-tag{display:inline-block;color:#fff;background:#e5484d;border-radius:50%;width:14px;height:14px;line-height:14px;text-align:center;font-size:10px}
+.req-missing{color:#e5484d;font-weight:600;border-bottom:1px dashed #e5484d}
+.sale-calc{margin-top:14px;border:1px solid #e6ecf5;border-radius:12px;background:#fbfcfe;padding:12px 14px}
+.sale-calc-h{font-size:11.5px;font-weight:700;color:#51607a;margin-bottom:8px;letter-spacing:.3px}
+.sale-calc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 14px}
+.sale-calc-k{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:#8a94a6;
+  background:#fff;border:1px solid #eef2f8;border-radius:8px;padding:6px 9px}
+.sale-calc-k b{font-size:12.5px;color:#28374a;font-variant-numeric:tabular-nums}
+.sale-calc-k b.sale-mismatch{color:#e5484d}

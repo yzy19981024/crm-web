@@ -70,10 +70,10 @@ crm_app/
 │  ├─ selfcheck.py         # 启动自检（未定义全局名/导入/路由重复或不可调用）→ 有问题拒绝启动
 │  ├─ schema.sql           # 全部建表语句（新增表用 CREATE TABLE IF NOT EXISTS 即自动迁移）
 │  ├─ routers.py           # 汇总注册各 APIRouter
-│  ├─ routes/              # 接口层：auth/customers/dashboard/reports/recommend/todos/imports/exports/attachments/tags/admin/backup
-│  ├─ services/            # 业务层：customer_service(查询/统计重算)/recommend_service(规则+快照)/excel_service(解析导出)/backup_service(自动备份)
+│  ├─ routes/              # 接口层：auth/customers/dashboard/reports/recommend/todos/sales/imports/exports/attachments/tags/admin/backup
+│  ├─ services/            # 业务层：customer_service(查询/统计重算)/recommend_service(规则+快照)/sales_service(销售明细计算/校验/模板导入)/excel_service(解析导出)/backup_service(自动备份)
 │  ├─ templates/           # Jinja2：app.html(单页应用骨架) / login.html
-│  └─ static/              # css/app.css、js/app.js（全部前端逻辑，约 2000 行）
+│  └─ static/              # css/app.css、js/app.js（全部前端逻辑，约 2600 行）
 ├─ tools/                  # 一次性/可重复的数据脚本：rebuild_dataset.py / dedupe_merge_by_name.py / purge_test_data.py / check_all.sh
 ├─ tests/                  # smoke.py（接口冒烟，stdlib 即可）+ ui_test.py（Playwright 端到端）
 ├─ scripts/                # backup.sh（每日备份）、deploy.sh（一键部署到生产）
@@ -99,6 +99,7 @@ crm_app/
 | `import_batches` / `source_records` | 导入批次 / 溯源 | 批次计数 inserted/updated/skipped；删除批次=客户归档 |
 | `communication_attachments` | 沟通附件 | 文件落 `data/uploads/attachments/` |
 | `todos` | 待办 | `status=waiting\|doing\|done`；`due_date`；冗余客户名/单位/电话；`owner_user_id`；`todo_title` 待办标题（显示在客户名称下方，可空；老数据为 NULL） |
+| `sales_details` | 销售明细 | 一条=一次成交；32 个业务字段 + `owner_user_id`/`import_batch_id`；计算列 `purchase_price/sale_price/sale_amount/profit/commission_payable/commission_remaining/total_commission` 由 `sales_service.compute()` 落库；`customer_id` 必须关联本账号 active 客户；`status=正常\|退货` |
 | `app_settings` | 配置 | `recommend.rules`（系统默认规则）、`recommend.rules.user.<uid>`（某账号自定义规则，未自定义回退默认） |
 | `recommend_snapshots` | 每日推荐快照 | `(snapshot_date,user_id,customer_id,rank,rules_hash)`；当天名单不递补；读取时按当前规则复核，客户资料被改到不符合的移出显示（当天联系过的保留）；自动保留最近 60 天，更早的在新名单生成时清理 |
 | `export_counters` | 导出流水号 | 键如 `2026-12-24|客户沟通记录`，用于 `（1）（2）…` 命名 |
@@ -132,6 +133,7 @@ crm_app/
 | 工作台 | `GET /dashboard` `GET /version` | 汇总卡 + 数据签名 |
 | 推荐 | `GET /recommend` `GET/PUT/DELETE /settings/recommend` `GET /export-recommend` | PUT 保存本账号规则并重算名单；DELETE 恢复默认 |
 | 待办 | `GET/POST /todos` `PUT/DELETE /todos/{id}` `POST /todos/bulk` `GET /todos/export` | 列表返回 `due_count/overdue_count`，每条含 `due_state` |
+| 销售明细 | `GET/POST /sales` `GET /sales/meta` `PUT/DELETE /sales/{id}` `GET /sales/template` `GET /sales/export` `POST /sales/import/preview` `POST /sales/import` | 按账号隔离；导出勾选优先、否则按筛选 |
 | 报表 | `GET /reports` `GET /reports/contacted-today` | 含今日/本月联系客户清单 |
 | 导入 | `GET /template?mode=two_sheet\|wide` `POST /import/preview` `POST /import` `GET /batches` `DELETE /batches/{id}` | 预览检查 + 字段映射 + 批次删除需密码+二次确认 |
 | 导出 | `GET /export` `GET /export-communications` `GET /export-standard` `GET /customers/{id}/communications/export` | 见 §8.4 |
@@ -175,6 +177,7 @@ crm_app/
 | 今日/本月联系客户 | 统计报表 + 今日页 | `yyyy-MM-dd客户沟通记录（n）.xlsx`（n 由 `export_counters` 递增） |
 | 推荐名单 | 每日推荐 | 当日推荐客户清单 |
 | 待办 | 待办页 | `待办清单_yyyy-MM-dd.xlsx`（支持当前筛选/搜索/多选） |
+| 销售明细 | 销售明细页 | `销售明细_yyyy-MM-dd.xlsx`（勾选优先，否则按筛选；计算列灰底） |
 
 ### 8.5 每日推荐
 - 规则字段：距最后沟通 ≥N 天、包含分级、每日上限、排除无电话、包含从未联系、排序策略。
@@ -186,7 +189,16 @@ crm_app/
 - 到期计算：`due_state = overdue | today | soon | normal`；侧栏红点 = 今天及已到期数；表格里逾期红字、今天到期红字、3 天内橙色。
 - 待办内容冗余客户名/单位/电话，客户被改名/删除后待办仍可读。
 
-### 8.7 无感局部刷新（前端约定）
+### 8.7 销售明细
+- 计算口径（`app/services/sales_service.py::compute`）：采购价=市场价×采购折扣、销售单价=市场价×销售折扣、销售金额=销售单价×数量、利润=销售金额-采购价×数量、应发提成=利润×0.1、剩余应发提成=应发提成-已发提成、总提成默认=利润×0.2。
+- 总提成允许手工填写（需求清单把它列为手工字段）：**填了就用填的值，留空/清空则按利润×0.2 自动计算**。
+- 折扣按小数录（`0.52`=52 折）；收款金额≠销售金额时列表/弹窗红字提示，不改数据。
+- 必填：客户名称（必须关联本账号 active 客户）、产品货号、产品名、市场价、采购折扣、销售折扣、客户合同日期；缺失行内红字/提交校验 400。
+- 列表：勾选框+小序号（与客户管理风格一致）、行内点击改字段、状态下拉直改、显示列可自定义（localStorage `crm_sales_cols_v1`）、筛选（收款/发货/开票/已发提成/提成发放月份）+ 独立关键词搜索、分页、多选导出。
+- 导入：`GET /api/sales/template` 下载模板，预览返回 `{total,valid,error_count,errors}`，导入按表头别名识别、客户名称匹配本账号客户，导入前自动备份（`before_sales_import`，成功后 `after_sales_import`）。
+- 隔离：所有读写按 `owner_user_id` 过滤；他人明细 404；只读视图禁止增删改（前端提示 + 后端 `readonly` 用户无写权限）。
+
+### 8.8 无感局部刷新（前端约定）
 - `api()` 对非 GET 成功后 `markDataChanged()`（300ms 防抖）→ `refreshAll({force:true})`；每 10s 轮询 `/api/version` 比对签名；窗口 focus/visibility 立即核对。
 - 静默路径**只 patch 变化的行/卡片**（`patchTable/patchRows/patchChildren`），禁止整页 `innerHTML`、禁止出现「加载中」、禁止收起展开面板、刷新后恢复滚动位置。
 - **视图再次进入必须静默**：每个 `renderXxx(silent)` 头部用 `silent = enterView(el, silent); el.dataset.rendered='1';`，`enterView` 发现 `dataset.rendered` 已存在就自动转静默——否则每次点侧栏/标签都会走非静默分支，整页写「加载中…」再重建，肉眼即为闪白。
@@ -204,7 +216,7 @@ crm_app/
 | `data/crm.db` | SQLite 主库（生产约 5MB） |
 | `data/uploads/attachments/` | 沟通附件原文件 |
 | `backups/crm_backup_*.tar.gz` | 手动备份（管理员中心可创建/下载），保留最近 **14** 份 |
-| `backups/auto/` | 业务自动备份（导入/删除批次前），保留最近 **200** 份 |
+| `backups/auto/` | 业务自动备份（客户导入/销售明细导入/删除批次前），保留最近 **200** 份 |
 | `backups/crm_*.db` | 部署前 DB 快照（scripts/deploy.sh） |
 | 服务器 `scripts/backup.sh` | 每日 **02:00**（systemd timer `crm-backup.timer`）打包 DB+uploads，保留 14 份 |
 

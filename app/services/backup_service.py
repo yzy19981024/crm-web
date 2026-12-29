@@ -22,9 +22,11 @@ LABELS = {
     "before_import": "导入前自动备份",
     "after_import": "导入后自动备份",
     "before_delete_batch": "删除批次前自动备份",
+    "before_sales_import": "销售明细导入前自动备份",
+    "after_sales_import": "销售明细导入后自动备份",
 }
 AUTO_RE = re.compile(
-    r"^crm_auto_(before_import|after_import|before_delete_batch)_\d{8}_\d{6}(?:_\d+)?\.tar\.gz$")
+    r"^crm_auto_(before_import|after_import|before_delete_batch|before_sales_import|after_sales_import)_\d{8}_\d{6}(?:_\d+)?\.tar\.gz$")
 
 
 def _ensure():

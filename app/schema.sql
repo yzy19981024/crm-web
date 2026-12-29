@@ -245,3 +245,49 @@ CREATE TABLE IF NOT EXISTS grade_changes (
 );
 CREATE INDEX IF NOT EXISTS idx_gradechg_cust ON grade_changes(customer_id);
 CREATE INDEX IF NOT EXISTS idx_gradechg_time ON grade_changes(changed_at);
+
+-- ---------- 销售明细 ----------
+CREATE TABLE IF NOT EXISTS sales_details (
+    sale_id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_user_id      INTEGER NOT NULL REFERENCES users(user_id),
+    import_batch_id    TEXT,
+    province           TEXT,
+    customer_id        TEXT,
+    customer_name      TEXT,
+    status             TEXT NOT NULL DEFAULT '正常',
+    instrument_model   TEXT,
+    contract_date      TEXT,
+    product_no         TEXT,
+    product_name       TEXT,
+    market_price       REAL,
+    quantity           REAL,
+    purchase_discount  REAL,
+    purchase_price     REAL,
+    sale_discount      REAL,
+    sale_price         REAL,
+    sale_amount        REAL,
+    lead_time          TEXT,
+    ship_date          TEXT,
+    invoice_apply_date TEXT,
+    invoice_date       TEXT,
+    receive_date       TEXT,
+    receive_amount     REAL,
+    profit             REAL,
+    commission_payable REAL,
+    commission_month   TEXT,
+    commission_paid    REAL,
+    commission_remaining REAL,
+    high_invoice_amount  REAL,
+    rebate_payable       REAL,
+    rebate_apply_date    TEXT,
+    rebate_form          TEXT,
+    extra_freight        REAL,
+    engineer             TEXT,
+    total_commission     REAL,
+    remark             TEXT,
+    created_at         TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    updated_at         TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_sales_owner  ON sales_details(owner_user_id);
+CREATE INDEX IF NOT EXISTS idx_sales_cust   ON sales_details(customer_id);
+CREATE INDEX IF NOT EXISTS idx_sales_month  ON sales_details(commission_month);

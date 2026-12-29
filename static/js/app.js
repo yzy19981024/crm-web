@@ -17,7 +17,8 @@
     recRules: null,
     recList: [],
     owner: '',
-    todos: { scope: 'all', status: '', q: '', sel: {} }
+    todos: { scope: 'all', status: '', q: '', sel: {} },
+    sales: { cols: null, meta: null, items: [], total: 0, page: 1, size: 20, sel: {}, filters: { keyword: '', receive: '', ship: '', invoice: '', commission: '', cmonth: '' } }
   };
 
   var TITLES = {
@@ -25,6 +26,7 @@
     customers: ['客户管理', '客户信息展示 · 筛选 · 搜索 · 增删改查'],
     recommend: ['每日推荐', '今日应联系客户 · 智能推荐 · 规则可配置'],
     todos: ['待办', '待办事项管理 · 关联客户 · 筛选 · 多选导出'],
+    sales: ['销售明细', '销售明细 · 关联客户 · 自动计算 · 筛选导出'],
     reports: ['统计报表', '多维度客户与沟通数据分析'],
     today: ['今日联系客户', '今日已联系的客户清单 · 标准表格下载'],
     import: ['导入 / 导出', '新客户导入 · 模板下载 · 数据库导出 · 批次管理'],
@@ -226,7 +228,7 @@
   /* ---------------- 导航 ---------------- */
   var TABS = [];
   /* 当前视图写进 URL hash（#/customers、#/detail/C000123），刷新后回到原页面 */
-  var ROUTABLE = ['dashboard', 'customers', 'recommend', 'todos', 'reports', 'today', 'import', 'admin'];
+  var ROUTABLE = ['dashboard', 'customers', 'recommend', 'sales', 'todos', 'reports', 'today', 'import', 'admin'];
   function parseHash() {
     var h = (location.hash || '').replace(/^#\/?/, '');
     if (!h) return { view: '' };
@@ -263,6 +265,7 @@
     if (view === 'dashboard') renderDashboard();
     else if (view === 'customers') renderCustomers();
     else if (view === 'recommend') renderRecommend();
+    else if (view === 'sales') renderSales();
     else if (view === 'todos') renderTodos();
     else if (view === 'reports') renderReports();
     else if (view === 'today') renderToday();
@@ -345,6 +348,7 @@
       else if (v === 'reports') { if (!$('#view-reports').classList.contains('hidden')) await renderReports(true); }
       else if (v === 'today') { if (!$('#view-today').classList.contains('hidden')) await renderToday(true); }
       else if (v === 'todos') { if (!$('#view-todos').classList.contains('hidden')) await renderTodos(true); }
+      else if (v === 'sales') { if (!$('#view-sales').classList.contains('hidden')) await renderSales(true); }
       loadTodoBadge();
       loadRecBadge();
     } catch (e) {}
@@ -1981,6 +1985,575 @@
       ((d.owners && d.owners.length) ? '<div class="card" style="margin-top:14px"><div class="card-h"><b>负责人客户分布</b></div><div class="card-b">' + hbars(d.owners) + '</div></div>' : ''), silent);
   }
 
+  /* ---------------- 销售明细 ---------------- */
+  var SALE_COMPUTED = ['purchase_price', 'sale_price', 'sale_amount', 'profit', 'commission_payable', 'commission_remaining'];
+  var SALE_REQUIRED = ['customer_id', 'product_no', 'product_name', 'market_price', 'purchase_discount', 'sale_discount', 'contract_date'];
+  var SALE_DATE_FIELDS = ['contract_date', 'ship_date', 'invoice_apply_date', 'invoice_date', 'receive_date', 'rebate_apply_date'];
+  var SALE_NUM_FIELDS = ['market_price', 'quantity', 'purchase_discount', 'sale_discount', 'receive_amount', 'commission_paid', 'high_invoice_amount', 'rebate_payable', 'extra_freight', 'total_commission'];
+  var SALE_COLS = [
+    { key: 'province', label: '省份' },
+    { key: 'customer_name', label: '客户名称' },
+    { key: 'status', label: '状态' },
+    { key: 'instrument_model', label: '仪器型号' },
+    { key: 'contract_date', label: '客户合同日期' },
+    { key: 'product_no', label: '产品货号' },
+    { key: 'product_name', label: '产品名' },
+    { key: 'market_price', label: '市场价' },
+    { key: 'quantity', label: '数量' },
+    { key: 'purchase_discount', label: '采购折扣' },
+    { key: 'purchase_price', label: '采购价' },
+    { key: 'sale_discount', label: '销售折扣' },
+    { key: 'sale_price', label: '销售单价' },
+    { key: 'sale_amount', label: '销售金额' },
+    { key: 'lead_time', label: '货期' },
+    { key: 'ship_date', label: '发货时间' },
+    { key: 'invoice_apply_date', label: '申请开票日期' },
+    { key: 'invoice_date', label: '开票日期' },
+    { key: 'receive_date', label: '收款日期' },
+    { key: 'receive_amount', label: '收款金额' },
+    { key: 'profit', label: '利润' },
+    { key: 'commission_payable', label: '应发提成' },
+    { key: 'total_commission', label: '总提成' },
+    { key: 'commission_month', label: '提成发放月份' },
+    { key: 'commission_paid', label: '已发提成' },
+    { key: 'commission_remaining', label: '剩余应发提成' },
+    { key: 'high_invoice_amount', label: '高开票金额' },
+    { key: 'rebate_payable', label: '应返佣' },
+    { key: 'rebate_apply_date', label: '返佣申请日期' },
+    { key: 'rebate_form', label: '返佣形式' },
+    { key: 'extra_freight', label: '另支付运费' },
+    { key: 'engineer', label: '关联工程师' }
+  ];
+  var SALE_LABEL = {};
+  SALE_COLS.forEach(function (c) { SALE_LABEL[c.key] = c.label; });
+  var _saleCust = null;
+  var _saleImportCheck = null;
+
+  function defaultSaleCols() { var o = {}; SALE_COLS.forEach(function (c) { o[c.key] = true; }); return o; }
+  function loadSaleCols() {
+    try {
+      var raw = localStorage.getItem('crm_sales_cols_v1');
+      if (raw) {
+        var o = JSON.parse(raw), d = defaultSaleCols();
+        SALE_COLS.forEach(function (c) { if (typeof o[c.key] === 'boolean') d[c.key] = o[c.key]; });
+        return d;
+      }
+    } catch (e) { }
+    return defaultSaleCols();
+  }
+  function saveSaleCols() { try { localStorage.setItem('crm_sales_cols_v1', JSON.stringify(state.sales.cols)); } catch (e) { } }
+  function saleNum(v) {
+    if (v === null || v === undefined || v === '') return '—';
+    var n = Number(v);
+    if (!isFinite(n)) return esc(v);
+    return (Math.round(n * 100) / 100).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+  }
+  function saleMissing(r, key) {
+    if (SALE_REQUIRED.indexOf(key) < 0) return false;
+    if (key === 'customer_id') return !r.customer_id;
+    var v = r[key];
+    return v === null || v === undefined || String(v).trim() === '';
+  }
+  function saleCell(key, r) {
+    if (key === 'customer_name') {
+      var nm = r.customer_name || '';
+      var cls = r.customer_id ? '' : ' req-missing';
+      return '<button class="link' + cls + '" title="查看该客户信息与沟通记录" onclick="App.saleGotoCustomer(\'' + esc(r.customer_id || '') + '\')">' + esc(short(nm || '未关联', 22)) + '</button>' +
+        (isScoped() ? '' : ' <span class="mini link muted" title="更换关联客户" onclick="App.salePickCustomer(' + r.sale_id + ')">⇄</span>');
+    }
+    if (key === 'status') {
+      var st = r.status || '正常';
+      return '<select class="td-status ' + (st === '退货' ? 'wait' : 'done') + '" ' + (isScoped() ? 'disabled' : '') + ' onchange="App.saveSaleField(' + r.sale_id + ',\'status\',this.value)">' +
+        ['正常', '退货'].map(function (x) { return '<option ' + (st === x ? 'selected' : '') + '>' + x + '</option>'; }).join('') + '</select>';
+    }
+    if (SALE_COMPUTED.indexOf(key) >= 0) {
+      var cval = saleNum(r[key]);
+      var extra = '';
+      if (key === 'sale_amount' && r.receive_mismatch) extra = ' <span class="sale-mismatch-tag" title="收款金额与销售金额不一致">!</span>';
+      return '<span class="sale-computed">' + cval + '</span>' + extra;
+    }
+    var val = r[key];
+    var txt;
+    if (key === 'receive_amount') {
+      txt = saleNum(val);
+      if (r.receive_mismatch) return '<span class="editable sale-mismatch" title="收款金额与销售金额不一致" onclick="App.editSaleField(' + r.sale_id + ',\'' + key + '\',this)">' + txt + '</span>';
+    } else if (SALE_DATE_FIELDS.indexOf(key) >= 0) {
+      txt = val ? esc(String(val).slice(0, 10)) : '—';
+    } else if (SALE_NUM_FIELDS.indexOf(key) >= 0) {
+      txt = saleNum(val);
+    } else {
+      txt = (val === null || val === undefined || val === '') ? '—' : esc(String(val));
+    }
+    var missing = saleMissing(r, key) ? ' req-missing' : '';
+    if (isScoped()) return '<span class="' + missing + '">' + txt + '</span>';
+    return '<span class="editable' + missing + '" title="点击修改" onclick="App.editSaleField(' + r.sale_id + ',\'' + key + '\',this)">' + txt + '</span>';
+  }
+
+  function saleVisibleCols() { return SALE_COLS.filter(function (c) { return state.sales.cols[c.key]; }); }
+
+  function saleRowsHtml(items, startIdx) {
+    var visible = saleVisibleCols();
+    return items.map(function (r, idx) {
+      var alt = (idx % 2 === 1) ? ' alt' : '';
+      var tds = '<td class="idx"><input type="checkbox" class="sale-check" data-id="' + r.sale_id + '" ' + (state.sales.sel[r.sale_id] ? 'checked' : '') + ' onchange="App.saleSel(this)"></td>' +
+        '<td class="idx">' + (startIdx + idx + 1) + '</td>' +
+        visible.map(function (c) { return '<td>' + saleCell(c.key, r) + '</td>'; }).join('');
+      return '<tr class="cust-row sale-row' + alt + '" id="salerow-' + r.sale_id + '">' + tds +
+        '<td>' + (isScoped() ? '<span class="mini muted">只读</span>' : '<button class="btn ghost sm" onclick="event.stopPropagation();App.saleDel(' + r.sale_id + ')">删除</button>') + '</td></tr>';
+    }).join('');
+  }
+  function saleTableHtml(items, startIdx) {
+    var visible = saleVisibleCols();
+    var ths = '<th class="idx"><input type="checkbox" title="全选本页" onchange="App.saleSelAll(this)"></th><th class="idx">序号</th>' +
+      visible.map(function (c) { return '<th>' + c.label + '</th>'; }).join('') + '<th>操作</th>';
+    return '<div class="table-wrap"><table class="table sale-table"><thead><tr>' + ths + '</tr></thead><tbody id="saleRows">' + saleRowsHtml(items, startIdx) + '</tbody></table></div>';
+  }
+
+  function saleColPanelHTML() {
+    return '<span class="mini muted" style="margin-right:4px">显示列（默认全部显示）：</span>' + SALE_COLS.map(function (c) {
+      return '<label class="colchk"><input type="checkbox" ' + (state.sales.cols[c.key] ? 'checked' : '') + ' onchange="App.saleSetCol(\'' + c.key + '\',this.checked)"> ' + c.label + '</label>';
+    }).join('') + '<button class="btn soft sm" onclick="App.saleResetCols()" style="margin-left:auto">恢复默认显示</button>';
+  }
+
+  function buildSaleQuery() {
+    var f = state.sales.filters;
+    var q = { keyword: f.keyword, receive: f.receive, ship: f.ship, invoice: f.invoice, commission: f.commission, cmonth: f.cmonth, page: state.sales.page, size: state.sales.size };
+    return withOwner('/api/sales?' + qs(q));
+  }
+
+  async function renderSales(silent) {
+    var el = $('#view-sales');
+    var force = silent === 'force';
+    if (!force && !silent && enterView(el)) { loadSales(true); return; }
+    if (force) silent = false;
+    el.dataset.rendered = '1';
+    if (!silent && !force) el.innerHTML = '<div class="empty">加载中…</div>';
+    if (!state.sales.cols) state.sales.cols = loadSaleCols();
+    if (!state.sales.meta) {
+      try { state.sales.meta = await api(withOwner('/api/sales/meta')); }
+      catch (e) { state.sales.meta = { customers: [], months: [], provinces: [] }; }
+    }
+    var m = state.sales.meta, f = state.sales.filters;
+    var monthOpts = '<option value="">全部月份</option>' + (m.months || []).map(function (x) { return '<option ' + (f.cmonth === x ? 'selected' : '') + '>' + esc(x) + '</option>'; }).join('');
+    var stOpt = function (id, cur, onchange, opts) {
+      return '<select class="td-status" id="' + id + '" onchange="' + onchange + '">' +
+        opts.map(function (o) { return '<option value="' + o[0] + '" ' + (cur === o[0] ? 'selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>';
+    };
+    var html =
+      '<div class="card"><div class="card-b td-toolbar">' +
+        '<div class="td-top">' +
+          '<div class="searchbox td-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8a94a6" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>' +
+          '<input id="saleSearch" placeholder="搜索客户名称 / 产品货号 / 产品名 / 工程师" value="' + esc(f.keyword) + '"></div>' +
+          '<button class="btn" onclick="App.saleNew()">+ 新建明细</button>' +
+          '<button class="btn soft" onclick="App.saleToggleCols()">⚙ 显示选项</button>' +
+          '<button class="btn ghost" onclick="App.saleImportOpen()">导入明细</button>' +
+          '<button class="btn ghost" onclick="App.saleExport()">导出</button>' +
+          '<a class="btn ghost" href="/api/sales/template">下载模板</a>' +
+        '</div>' +
+        '<div class="td-filters">' +
+          '<span class="flabel">收款状态</span>' + stOpt('sRecv', f.receive, 'App.saleApplyFilters()', [['', '全部'], ['paid', '已收款'], ['unpaid', '未收款']]) +
+          '<span class="flabel">发货状态</span>' + stOpt('sShip', f.ship, 'App.saleApplyFilters()', [['', '全部'], ['paid', '已发货'], ['unpaid', '未发货']]) +
+          '<span class="flabel">开票状态</span>' + stOpt('sInv', f.invoice, 'App.saleApplyFilters()', [['', '全部'], ['paid', '已开票'], ['unpaid', '未开票']]) +
+          '<span class="flabel">已发提成</span>' + stOpt('sComm', f.commission, 'App.saleApplyFilters()', [['', '全部'], ['paid', '有已发提成'], ['unpaid', '无已发提成']]) +
+          '<span class="flabel">提成发放月份</span><select class="td-status" id="sMonth" onchange="App.saleApplyFilters()">' + monthOpts + '</select>' +
+          '<button class="btn sm" onclick="App.saleApplyFilters()">查询</button>' +
+          '<button class="btn ghost sm" onclick="App.saleResetFilters()">重置</button>' +
+        '</div>' +
+        '<div class="col-panel hidden" id="saleColPanel" style="margin-top:10px">' + saleColPanelHTML() + '</div>' +
+        '<div class="result-meta" id="salesMeta"></div>' +
+        '<div id="saleBulk"></div>' +
+      '</div></div>' +
+      '<div class="card" id="salesTable"><div class="card-b" style="padding:0"><div class="empty">加载中…</div></div>' +
+      '<div class="pager" id="salesPager"></div></div>';
+    if (silent) {
+      patchChildren(el, html);
+    } else {
+      el.innerHTML = html;
+    }
+    var sInp = $('#saleSearch');
+    if (sInp) sInp.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') { ev.preventDefault(); state.sales.filters.keyword = sInp.value.trim(); state.sales.page = 1; loadSales(true); }
+    });
+    await loadSales(silent);
+  }
+
+  async function loadSales(silent) {
+    var tbl = $('#salesTable'); if (!tbl) return;
+    if (!silent) tbl.innerHTML = '<div class="card-b" style="padding:0"><div class="empty">加载中…</div></div>';
+    var d;
+    try { d = await api(buildSaleQuery()); }
+    catch (e) { tbl.innerHTML = '<div class="card-b" style="padding:0"><div class="empty">' + esc(e.message) + '</div></div>'; return; }
+    state.sales.items = d.items || [];
+    state.sales.total = d.total || 0;
+    state.sales.page = d.page || 1;
+    var metaEl = $('#salesMeta');
+    if (metaEl) {
+      metaEl.innerHTML = '<b style="color:#28374a">共 ' + d.total + ' 条销售明细</b><span>· 第 ' + d.page + ' 页 · 每页 ' + d.size + ' 条' +
+        (d.readonly ? ' · <span style="color:#a3700a">只读视图</span>' : '') + '</span>';
+    }
+    if (!state.sales.items.length) {
+      tbl.innerHTML = '<div class="card-b" style="padding:0"><div class="empty">没有符合条件的销售明细</div></div>';
+      var p0 = $('#salesPager'); if (p0) p0.innerHTML = '';
+      renderSaleBulk();
+      return;
+    }
+    var html = saleTableHtml(state.sales.items, (d.page - 1) * d.size);
+    if (silent && tbl.querySelector('table')) patchTable(tbl, html); else tbl.innerHTML = html;
+    renderSalePager(d.total, d.page, d.size);
+    renderSaleBulk();
+  }
+
+  function renderSalePager(total, page, size) {
+    var box = $('#salesPager'); if (!box) return;
+    var pages = Math.max(1, Math.ceil(total / size));
+    var html = '<span class="mini muted">显示 ' + ((page - 1) * size + 1) + ' – ' + Math.min(page * size, total) + ' 条，共 ' + total + ' 条</span><div class="pages">';
+    html += '<button class="pg" onclick="App.saleGotoPage(' + Math.max(1, page - 1) + ')">上一页</button>';
+    var start = Math.max(1, page - 2), end = Math.min(pages, start + 4);
+    if (start > 1) html += '<button class="pg" onclick="App.saleGotoPage(1)">1</button>' + (start > 2 ? '<span class="muted mini">…</span>' : '');
+    for (var i = start; i <= end; i++) html += '<button class="pg ' + (i === page ? 'on' : '') + '" onclick="App.saleGotoPage(' + i + ')">' + i + '</button>';
+    if (end < pages) html += (end < pages - 1 ? '<span class="muted mini">…</span>' : '') + '<button class="pg" onclick="App.saleGotoPage(' + pages + ')">' + pages + '</button>';
+    html += '<button class="pg" onclick="App.saleGotoPage(' + Math.min(pages, page + 1) + ')">下一页</button></div>';
+    box.innerHTML = html;
+  }
+
+  function saleApplyFilters() {
+    var f = state.sales.filters;
+    f.receive = ($('#sRecv') || {}).value || '';
+    f.ship = ($('#sShip') || {}).value || '';
+    f.invoice = ($('#sInv') || {}).value || '';
+    f.commission = ($('#sComm') || {}).value || '';
+    f.cmonth = ($('#sMonth') || {}).value || '';
+    state.sales.page = 1;
+    state.sales.sel = {};
+    loadSales(true);
+  }
+  function saleResetFilters() {
+    state.sales.filters = { keyword: '', receive: '', ship: '', invoice: '', commission: '', cmonth: '' };
+    state.sales.page = 1; state.sales.sel = {};
+    renderSales('force');
+  }
+  function saleGotoPage(p) { state.sales.page = p; loadSales(true); }
+  function saleToggleCols() { var p = $('#saleColPanel'); if (p) p.classList.toggle('hidden'); }
+  function saleSetCol(k, v) { state.sales.cols[k] = v; saveSaleCols(); loadSales(true); }
+  function saleResetCols() { state.sales.cols = defaultSaleCols(); saveSaleCols(); renderSales('force'); }
+  function saleGotoCustomer(cid) {
+    if (!cid) return toast('该明细未关联客户', 'warn');
+    nav('customers');
+    openCustomer(cid);
+  }
+
+  /* 多选 */
+  function saleSel(input) {
+    var id = input.getAttribute('data-id');
+    if (input.checked) state.sales.sel[id] = true; else delete state.sales.sel[id];
+    renderSaleBulk();
+  }
+  function saleSelAll(input) {
+    state.sales.sel = {};
+    if (input.checked) (state.sales.items || []).forEach(function (r) { state.sales.sel[r.sale_id] = true; });
+    $$('#saleRows .sale-check').forEach(function (c) { c.checked = !!input.checked; });
+    renderSaleBulk();
+  }
+  function saleSelClear() {
+    state.sales.sel = {};
+    $$('#saleRows .sale-check').forEach(function (c) { c.checked = false; });
+    renderSaleBulk();
+  }
+  function renderSaleBulk() {
+    var box = $('#saleBulk'); if (!box) return;
+    var ids = Object.keys(state.sales.sel);
+    if (!ids.length) { box.innerHTML = ''; return; }
+    box.innerHTML = '<div class="td-bulk"><span class="tbulk-n">已选 <b>' + ids.length + '</b> 条</span>' +
+      '<button class="btn sm" onclick="App.saleExport()">导出所选</button>' +
+      '<button class="btn ghost sm" onclick="App.saleSelClear()">清空选择</button></div>';
+  }
+  function saleExport() {
+    var ids = Object.keys(state.sales.sel);
+    var f = state.sales.filters;
+    var q = ids.length ? { ids: ids.join(',') } : { keyword: f.keyword, receive: f.receive, ship: f.ship, invoice: f.invoice, commission: f.commission, cmonth: f.cmonth };
+    window.location = withOwner('/api/sales/export?' + qs(q));
+    toast(ids.length ? '正在导出所选 ' + ids.length + ' 条明细…' : '正在导出筛选结果…');
+  }
+
+  /* 行内修改 */
+  function editSaleField(id, key, el) {
+    if (isScoped()) return toast('只读视图不能修改销售明细', 'err');
+    var it = (state.sales.items || []).filter(function (x) { return Number(x.sale_id) === Number(id); })[0];
+    if (!it) return;
+    var cur = it[key];
+    var inp;
+    if (key === 'status') {
+      inp = document.createElement('select'); inp.className = 'inline-select';
+      ['正常', '退货'].forEach(function (x) { var o = document.createElement('option'); o.value = x; o.textContent = x; if ((cur || '正常') === x) o.selected = true; inp.appendChild(o); });
+    } else {
+      inp = document.createElement('input'); inp.className = 'inline-input';
+      if (SALE_DATE_FIELDS.indexOf(key) >= 0) inp.type = 'date';
+      else if (SALE_NUM_FIELDS.indexOf(key) >= 0) { inp.type = 'number'; inp.step = key === 'quantity' ? '1' : '0.01'; }
+      else inp.type = 'text';
+      inp.value = (cur === null || cur === undefined) ? '' : cur;
+    }
+    el.replaceWith(inp); inp.focus();
+    if (inp.select && inp.tagName === 'INPUT') inp.select();
+    var done = false;
+    function finish(cancel) {
+      if (done) return; done = true;
+      if (cancel) { loadSales(true); return; }
+      var val = inp.value;
+      if (String(val) === String(cur === null || cur === undefined ? '' : cur)) { loadSales(true); return; }
+      saveSaleField(id, key, val);
+    }
+    inp.addEventListener('blur', function () { finish(false); });
+    inp.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') { ev.preventDefault(); inp.blur(); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); finish(true); }
+    });
+  }
+  async function saveSaleField(id, key, val) {
+    var body = {}; body[key] = val;
+    try {
+      await api('/api/sales/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      toast('已保存');
+      await loadSales(true);
+      refreshSaleMonthOptions();
+    } catch (e) {
+      toast(e.message, 'err');
+      await loadSales(true);
+    }
+  }
+  async function refreshSaleMonthOptions() {
+    try {
+      var m = await api(withOwner('/api/sales/meta'));
+      state.sales.meta = m;
+      var sel = $('#sMonth'); if (!sel) return;
+      var cur = state.sales.filters.cmonth;
+      sel.innerHTML = '<option value="">全部月份</option>' + (m.months || []).map(function (x) { return '<option ' + (cur === x ? 'selected' : '') + '>' + esc(x) + '</option>'; }).join('');
+    } catch (e) { }
+  }
+
+  /* 新建 / 编辑弹窗 */
+  function saleFld(id, label, kind, value, required, full) {
+    var req = required ? ' <span class="req">*</span>' : '';
+    var cls = 'mfld' + (full ? ' full' : '');
+    if (kind === 'select') {
+      return '<div class="' + cls + '"><label>' + label + req + '</label><select id="' + id + '">' +
+        ['正常', '退货'].map(function (x) { return '<option ' + ((value || '正常') === x ? 'selected' : '') + '>' + x + '</option>'; }).join('') + '</select></div>';
+    }
+    var type = kind === 'date' ? 'date' : (kind === 'number' ? 'number' : 'text');
+    var extra = kind === 'number' ? ' step="0.01"' : '';
+    var v = (value === null || value === undefined) ? '' : value;
+    return '<div class="' + cls + '"><label>' + label + req + '</label><input id="' + id + '" type="' + type + '"' + extra + ' value="' + esc(String(v)) + '"></div>';
+  }
+  function salePickerHtml() {
+    return '<div class="td-cust-pick"><div class="searchbox"><input id="saleCustSearch" placeholder="输入客户名称/单位搜索并选择（必须关联客户管理中的客户）" oninput="App.saleCustSearch(this.value)"></div>' +
+      '<div class="td-cust-list hidden" id="saleCustList"></div>' +
+      '<div id="saleCustPicked" class="mini" style="margin-top:4px"></div>' +
+      '<input type="hidden" id="saleCustomerId" value=""></div>';
+  }
+  function openSaleModal(item) {
+    if (isScoped()) return toast('只读视图不能修改销售明细', 'err');
+    var it = item || {};
+    _saleCust = it.customer_id ? { customer_id: it.customer_id, customer_name: it.customer_name } : null;
+    var v = function (k) { var x = it[k]; return (x === null || x === undefined) ? '' : x; };
+    var body =
+      '<form onsubmit="App.saveSale(event,' + (it.sale_id || 0) + ')">' +
+      '<div class="modal-h"><div><b>' + (it.sale_id ? '编辑销售明细' : '新建销售明细') + '</b><div class="sub">带 <span class="req">*</span> 为必填；灰色字段自动计算</div></div>' +
+      '<button type="button" class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
+      '<div class="modal-b">' +
+        '<div class="mfld full"><label>客户名称 <span class="req">*</span></label>' + salePickerHtml() + '</div>' +
+        '<div class="grid2" style="margin-top:12px">' +
+          saleFld('saleProvince', '省份', 'text', v('province')) +
+          saleFld('saleStatus', '状态（正常/退货）', 'select', v('status') || '正常') +
+          saleFld('saleInstrument', '仪器型号', 'text', v('instrument_model')) +
+          saleFld('saleContract', '客户合同日期', 'date', String(v('contract_date')).slice(0, 10), true) +
+          saleFld('saleProductNo', '产品货号', 'text', v('product_no'), true) +
+          saleFld('saleProductName', '产品名', 'text', v('product_name'), true) +
+          saleFld('saleMarket', '市场价', 'number', v('market_price'), true) +
+          saleFld('saleQty', '数量', 'number', v('quantity')) +
+          saleFld('salePdisc', '采购折扣（0.52=52折）', 'number', v('purchase_discount'), true) +
+          saleFld('saleSdisc', '销售折扣（0.62=62折）', 'number', v('sale_discount'), true) +
+          saleFld('saleLead', '货期', 'text', v('lead_time')) +
+          saleFld('saleShip', '发货时间', 'date', String(v('ship_date')).slice(0, 10)) +
+          saleFld('saleInvApply', '申请开票日期', 'date', String(v('invoice_apply_date')).slice(0, 10)) +
+          saleFld('saleInv', '开票日期', 'date', String(v('invoice_date')).slice(0, 10)) +
+          saleFld('saleReceiveDate', '收款日期', 'date', String(v('receive_date')).slice(0, 10)) +
+          saleFld('saleReceiveAmt', '收款金额', 'number', v('receive_amount')) +
+          saleFld('saleCommPaid', '已发提成', 'number', v('commission_paid')) +
+          saleFld('saleTotalComm', '总提成（留空自动=利润×0.2）', 'number', v('total_commission')) +
+          saleFld('saleCommMonth', '提成发放月份（如 2026-12）', 'text', v('commission_month')) +
+          saleFld('saleHighInvoice', '高开票金额', 'number', v('high_invoice_amount')) +
+          saleFld('saleRebate', '应返佣金额', 'number', v('rebate_payable')) +
+          saleFld('saleRebateApply', '返佣申请日期', 'date', String(v('rebate_apply_date')).slice(0, 10)) +
+          saleFld('saleRebateForm', '返佣形式', 'text', v('rebate_form')) +
+          saleFld('saleFreight', '另支付运费', 'number', v('extra_freight')) +
+          saleFld('saleEngineer', '关联工程师', 'text', v('engineer')) +
+        '</div>' +
+        '<div id="saleCalc" class="sale-calc"></div>' +
+      '</div>' +
+      '<div class="modal-f"><button type="button" class="btn ghost" onclick="App.closeModal()">取消</button>' +
+      '<button type="submit" class="btn">' + (it.sale_id ? '保存修改' : '创建明细') + '</button></div></form>';
+    openModal(body);
+    ['saleMarket', 'saleQty', 'salePdisc', 'saleSdisc', 'saleReceiveAmt', 'saleCommPaid'].forEach(function (id) {
+      var el = $('#' + id); if (el) el.addEventListener('input', saleCalc);
+    });
+    if (_saleCust) { $('#saleCustomerId').value = _saleCust.customer_id; $('#saleCustPicked').innerHTML = '已选：<b>' + esc(_saleCust.customer_name) + '</b>'; }
+    saleCalc();
+  }
+  function saleNew() { openSaleModal(null); }
+  function saleEdit(id) {
+    var it = (state.sales.items || []).filter(function (x) { return Number(x.sale_id) === Number(id); })[0];
+    if (it) openSaleModal(it);
+  }
+  function saleCustSearch(q) {
+    var box = $('#saleCustList'); if (!box) return;
+    q = (q || '').trim().toLowerCase();
+    var list = ((state.sales.meta || {}).customers || []).filter(function (c) {
+      if (!q) return true;
+      return (c.customer_name || '').toLowerCase().indexOf(q) >= 0 || (c.customer_unit || '').toLowerCase().indexOf(q) >= 0;
+    }).slice(0, 20);
+    box.classList.remove('hidden');
+    if (!list.length) { box.innerHTML = '<div class="td-opt empty">没有匹配的客户</div>'; return; }
+    box.innerHTML = list.map(function (c) {
+      return '<div class="td-opt" onclick="App.salePickCust(\'' + esc(c.customer_id) + '\',\'' + esc((c.customer_name || '').replace(/'/g, '')) + '\',\'' + esc((c.customer_unit || '').replace(/'/g, '')) + '\')"><b>' + esc(c.customer_name) + '</b><span class="mini muted">' + esc(c.customer_unit || '') + '</span></div>';
+    }).join('');
+  }
+  function salePickCust(cid, name, unit) {
+    _saleCust = { customer_id: cid, customer_name: name };
+    var hid = $('#saleCustomerId'); if (hid) hid.value = cid;
+    var picked = $('#saleCustPicked');
+    if (picked) picked.innerHTML = '已选：<b>' + esc(name) + '</b>' + (unit ? ' <span class="mini muted">' + esc(unit) + '</span>' : '');
+    var list = $('#saleCustList'); if (list) list.classList.add('hidden');
+    var inp = $('#saleCustSearch'); if (inp) inp.value = '';
+  }
+  function saleCalc() {
+    var box = $('#saleCalc'); if (!box) return;
+    var g = function (id) { var e = $('#' + id); return e ? e.value : ''; };
+    var mp = parseFloat(g('saleMarket')), qty = parseFloat(g('saleQty')), pd = parseFloat(g('salePdisc')), sd = parseFloat(g('saleSdisc'));
+    var recv = parseFloat(g('saleReceiveAmt')), paid = parseFloat(g('saleCommPaid'));
+    if (isNaN(qty)) qty = 1;
+    var r2 = function (x) { return (x === null || x === undefined || isNaN(x)) ? null : Math.round(x * 100) / 100; };
+    var pp = (!isNaN(mp) && !isNaN(pd)) ? r2(mp * pd) : null;
+    var sp = (!isNaN(mp) && !isNaN(sd)) ? r2(mp * sd) : null;
+    var sa = (sp !== null && !isNaN(qty)) ? r2(sp * qty) : null;
+    var profit = (sa !== null && pp !== null) ? r2(sa - pp * qty) : null;
+    var payable = (profit !== null) ? r2(profit * 0.1) : null;
+    var remain = (payable !== null) ? r2(payable - (isNaN(paid) ? 0 : paid)) : null;
+    var total = (profit !== null) ? r2(profit * 0.2) : null;
+    var mismatch = (sa !== null && !isNaN(recv) && Math.abs(recv - sa) > 0.009);
+    var item = function (k, val, red) { return '<div class="sale-calc-k"><span>' + k + '</span><b class="' + (red ? 'sale-mismatch' : '') + '">' + (val === null ? '—' : saleNum(val)) + '</b></div>'; };
+    box.innerHTML = '<div class="sale-calc-h">自动计算</div><div class="sale-calc-grid">' +
+      item('采购价', pp) + item('销售单价', sp) + item('销售金额', sa) + item('利润', profit) +
+      item('应发提成（利润×0.1）', payable) + item('剩余应发提成', remain) + item('总提成（利润×0.2）', total) +
+      '</div>' + (mismatch ? '<div class="mini" style="color:#e5484d;margin-top:6px">⚠ 收款金额与销售金额不一致（销售金额 ' + saleNum(sa) + '）</div>' : '');
+  }
+  async function saveSale(e, id) {
+    e.preventDefault();
+    if (!_saleCust || !_saleCust.customer_id) return toast('请选择关联客户（必须是客户管理中的客户）', 'err');
+    var g = function (k) { var el = $('#' + k); return el ? el.value : ''; };
+    var payload = {
+      customer_id: _saleCust.customer_id,
+      province: g('saleProvince'), status: g('saleStatus') || '正常', instrument_model: g('saleInstrument'),
+      contract_date: g('saleContract'), product_no: g('saleProductNo'), product_name: g('saleProductName'),
+      market_price: g('saleMarket'), quantity: g('saleQty'), purchase_discount: g('salePdisc'),
+      sale_discount: g('saleSdisc'), lead_time: g('saleLead'), ship_date: g('saleShip'),
+      invoice_apply_date: g('saleInvApply'), invoice_date: g('saleInv'), receive_date: g('saleReceiveDate'),
+      receive_amount: g('saleReceiveAmt'), commission_month: g('saleCommMonth'), commission_paid: g('saleCommPaid'),
+      total_commission: g('saleTotalComm'),
+      high_invoice_amount: g('saleHighInvoice'), rebate_payable: g('saleRebate'), rebate_apply_date: g('saleRebateApply'),
+      rebate_form: g('saleRebateForm'), extra_freight: g('saleFreight'), engineer: g('saleEngineer')
+    };
+    var reqFields = [['saleProductNo', '产品货号'], ['saleProductName', '产品名'], ['saleMarket', '市场价'], ['salePdisc', '采购折扣'], ['saleSdisc', '销售折扣'], ['saleContract', '客户合同日期']];
+    for (var i = 0; i < reqFields.length; i++) {
+      if (!String(g(reqFields[i][0])).trim()) {
+        var el = $('#' + reqFields[i][0]); if (el) { el.style.borderColor = '#e5484d'; el.focus(); }
+        return toast(reqFields[i][1] + '必填', 'err');
+      }
+    }
+    try {
+      if (id) await api('/api/sales/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      else await api('/api/sales', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      closeModal(); toast(id ? '明细已更新' : '明细已创建');
+      await refreshSaleMonthOptions();
+      await loadSales(true);
+    } catch (err) { toast(err.message, 'err'); }
+  }
+  async function saleDel(id) {
+    if (isScoped()) return toast('只读视图不能删除销售明细', 'err');
+    if (!confirm('删除这条销售明细？删除后不可恢复。')) return;
+    try { await api('/api/sales/' + id, { method: 'DELETE' }); delete state.sales.sel[id]; toast('已删除'); await loadSales(true); }
+    catch (e) { toast(e.message, 'err'); }
+  }
+  async function salePickCustomer(id) {
+    if (isScoped()) return toast('只读视图不能修改', 'err');
+    var it = (state.sales.items || []).filter(function (x) { return Number(x.sale_id) === Number(id); })[0];
+    _saleCust = it && it.customer_id ? { customer_id: it.customer_id, customer_name: it.customer_name } : null;
+    openModal('<div class="modal-h"><div><b>更换关联客户</b><div class="sub">明细的客户信息与客户管理保持关联</div></div>' +
+      '<button class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
+      '<div class="modal-b"><div class="mfld full"><label>客户名称</label>' + salePickerHtml() + '</div></div>' +
+      '<div class="modal-f"><button class="btn ghost" onclick="App.closeModal()">取消</button>' +
+      '<button class="btn" onclick="App.saleApplyCustomer(' + id + ')">确定更换</button></div>');
+  }
+  async function saleApplyCustomer(id) {
+    if (!_saleCust || !_saleCust.customer_id) return toast('请先选择客户', 'err');
+    try {
+      await api('/api/sales/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ customer_id: _saleCust.customer_id }) });
+      closeModal(); toast('已更换关联客户'); await loadSales(true);
+    } catch (e) { toast(e.message, 'err'); }
+  }
+
+  /* 导入 */
+  function saleImportOpen() {
+    if (isScoped()) return toast('只读视图不能导入销售明细', 'err');
+    _saleImportCheck = null;
+    openModal('<div class="modal-h"><div><b>导入销售明细</b><div class="sub">请使用「下载模板」的格式；客户名称需与客户管理中已有客户一致</div></div>' +
+      '<button class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
+      '<div class="modal-b"><div class="mfld full"><label>Excel 文件</label><input type="file" id="saleImpFile" accept=".xlsx,.xls" onchange="App.saleImpPreview()"></div>' +
+      '<div id="saleImpCheck"></div></div>' +
+      '<div class="modal-f"><button class="btn ghost" onclick="App.closeModal()">取消</button>' +
+      '<button class="btn" id="saleImpBtn" onclick="App.saleImpDo()">确认导入</button></div>');
+  }
+  async function saleImpPreview() {
+    var inp = $('#saleImpFile'); var box = $('#saleImpCheck');
+    if (!inp || !inp.files[0] || !box) return;
+    box.innerHTML = '<div class="mini muted">正在检查文件…</div>';
+    _saleImportCheck = null;
+    var fd = new FormData(); fd.append('file', inp.files[0]);
+    try {
+      var d = await api('/api/sales/import/preview', { method: 'POST', body: fd });
+      _saleImportCheck = d;
+      var out = ['<div class="imp-check ' + (d.error_count ? 'warn' : 'ok') + '"><div><b>' + (d.error_count ? '⚠ 部分行有问题' : '✓ 文件可导入') + '</b>' +
+        '<span class="mini muted">· ' + esc(d.filename) + '</span></div>' +
+        '<div class="imp-nums"><span>可导入 <b>' + d.valid + '</b> 行</span><span>有问题 <b>' + d.error_count + '</b> 行</span>' +
+        (d.warning_count ? '<span>提示 <b>' + d.warning_count + '</b> 行</span>' : '') + '</div>'];
+      if (d.errors && d.errors.length) {
+        out.push('<div class="mini" style="margin-top:6px;max-height:140px;overflow:auto;line-height:1.7">' +
+          d.errors.map(function (e) { return (e.warning ? '提示：' : '') + '第 ' + e.row + ' 行：' + esc(e.message); }).join('<br>') + '</div>');
+      }
+      out.push('</div>');
+      box.innerHTML = out.join('');
+    } catch (e) {
+      box.innerHTML = '<div class="imp-check warn"><b>⚠ 文件检查失败</b><div class="mini">' + esc(e.message) + '</div></div>';
+    }
+  }
+  async function saleImpDo() {
+    var inp = $('#saleImpFile');
+    if (!inp || !inp.files[0]) return toast('请先选择 Excel 文件', 'err');
+    var fd = new FormData(); fd.append('file', inp.files[0]);
+    try {
+      var d = await api('/api/sales/import', { method: 'POST', body: fd });
+      closeModal();
+      toast('导入完成：成功 ' + d.imported + ' 行' + (d.failed ? '，失败 ' + d.failed + ' 行' : ''));
+      await refreshSaleMonthOptions();
+      await loadSales(true);
+      if (d.failed && d.errors && d.errors.length) {
+        openModal('<div class="modal-h"><div><b>部分行导入失败</b><div class="sub">成功 ' + d.imported + ' 行，失败 ' + d.failed + ' 行</div></div>' +
+          '<button class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
+          '<div class="modal-b"><div class="mini" style="max-height:320px;overflow:auto;line-height:1.8">' +
+          d.errors.map(function (e) { return '第 ' + e.row + ' 行：' + esc(e.message); }).join('<br>') + '</div></div>' +
+          '<div class="modal-f"><button class="btn" onclick="App.closeModal()">知道了</button></div>');
+      }
+    } catch (e) { toast(e.message, 'err'); }
+  }
+
   /* ---------------- 其他 ---------------- */
   async function logout() { try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) { } location.href = '/login'; }
   function toggleSidebar() { $('#sidebar').classList.toggle('open'); }
@@ -2008,6 +2581,10 @@
     todoNew: todoNew, todoEdit: todoEdit, todoDel: todoDel, todoSetStatus: todoSetStatus, todoScope: todoScope, todoStatus: todoStatus,
     todoSel: todoSel, todoSelAll: todoSelAll, todoSelClear: todoSelClear, todoBulk: todoBulk, todoExport: todoExport,
     todoCustSearch: todoCustSearch, todoPickCust: todoPickCust, todoClearCust: todoClearCust, saveTodo: saveTodo, gotoTodoCustomer: gotoTodoCustomer,
+    saleNew: saleNew, saleEdit: saleEdit, saveSale: saveSale, saleDel: saleDel, saleApplyFilters: saleApplyFilters, saleResetFilters: saleResetFilters, saleGotoPage: saleGotoPage,
+    saleToggleCols: saleToggleCols, saleSetCol: saleSetCol, saleResetCols: saleResetCols, saleSel: saleSel, saleSelAll: saleSelAll, saleSelClear: saleSelClear, saleExport: saleExport,
+    editSaleField: editSaleField, saveSaleField: saveSaleField, saleCustSearch: saleCustSearch, salePickCust: salePickCust, salePickCustomer: salePickCustomer, saleApplyCustomer: saleApplyCustomer, saleGotoCustomer: saleGotoCustomer,
+    saleImportOpen: saleImportOpen, saleImpPreview: saleImpPreview, saleImpDo: saleImpDo,
   };
 
   function killAutocomplete(root) {
