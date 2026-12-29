@@ -2388,9 +2388,10 @@
       '<form onsubmit="App.saveSale(event,' + (it.sale_id || 0) + ')">' +
       '<div class="modal-h"><div><b>' + (it.sale_id ? '编辑销售明细' : '新建销售明细') + '</b><div class="sub">带 <span class="req">*</span> 为必填；灰色字段自动计算</div></div>' +
       '<button type="button" class="btn ghost sm" onclick="App.closeModal()">✕</button></div>' +
-      '<div class="modal-b">' +
+      '<div class="modal-b" style="display:block">' +
         '<div class="mfld full"><label>客户名称 <span class="req">*</span></label>' + salePickerHtml() + '</div>' +
-        '<div class="grid2" style="margin-top:12px">' +
+        '<div class="sale-cols" style="margin-top:12px">' +
+        '<div class="sale-fields">' +
           saleFld('saleProvince', '省份', 'text', v('province')) +
           saleFld('saleStatus', '状态（正常/退货）', 'select', v('status') || '正常') +
           saleFld('saleInstrument', '仪器型号', 'text', v('instrument_model')) +
@@ -2417,10 +2418,12 @@
           saleFld('saleEngineer', '关联工程师', 'text', v('engineer')) +
         '</div>' +
         saleCalcPanelHtml(it) +
+        '</div>' +
       '</div>' +
       '<div class="modal-f"><button type="button" class="btn ghost" onclick="App.closeModal()">取消</button>' +
       '<button type="submit" class="btn">' + (it.sale_id ? '保存修改' : '创建明细') + '</button></div></form>';
     openModal(body);
+    var md = $('#modalRoot .modal'); if (md) md.style.width = 'min(1000px,96vw)';
     _saleCalcKeep = {};
     SALE_CALC_KEYS.forEach(function (k) { if (it && it[k] !== null && it[k] !== undefined && it[k] !== '') _saleCalcKeep[k] = true; });
     Object.keys(SALE_SRC_IDS).forEach(function (k) {
