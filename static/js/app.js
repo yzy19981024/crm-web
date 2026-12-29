@@ -2085,6 +2085,14 @@
     if (key === 'receive_amount') {
       txt = saleNum(val);
       if (r.receive_mismatch) return '<span class="editable sale-mismatch" title="收款金额与销售金额不一致" onclick="event.stopPropagation();App.editSaleField(' + r.sale_id + ',\'' + key + '\',this)">' + txt + '</span>';
+    } else if (key === 'ship_date') {
+      if (val) txt = esc(String(val).slice(0, 10));
+      else if (r.tracking_number) txt = '<span class="sale-warn" title="已填物流单号但缺发货时间">缺物流时间</span>';
+      else txt = '—';
+    } else if (key === 'tracking_number') {
+      if (val) txt = esc(String(val));
+      else if (r.ship_date) txt = '<span class="sale-warn" title="已填发货时间但缺物流单号">缺物流单号</span>';
+      else txt = '—';
     } else if (SALE_DATE_FIELDS.indexOf(key) >= 0) {
       txt = val ? esc(String(val).slice(0, 10)) : '—';
     } else if (SALE_NUM_FIELDS.indexOf(key) >= 0) {
@@ -2161,9 +2169,16 @@
           '<button class="btn ghost sm" onclick="event.stopPropagation();App.saleEdit(' + r.sale_id + ')">编辑</button> ' +
           '<button class="btn ghost sm" onclick="event.stopPropagation();App.saleDel(' + r.sale_id + ')">删除</button>') + '</td>';
       rows += '<tr class="cust-row sale-item-row' + alt + '" id="salerow-' + r.sale_id + '">' + tds + '</tr>';
+      var ilt = (r.tags || []).filter(function (t) { return t !== '已发货'; });
+      var warn = '';
+      if (r.tracking_number && !r.ship_date) warn += ' <span class="sale-warn">缺物流时间</span>';
+      if (r.ship_date && !r.tracking_number) warn += ' <span class="sale-warn">缺物流单号</span>';
+      var tagPart = ilt.length ? ('标签：' + saleTagChips(ilt, 'tag-red') + ' ') : '';
       rows += '<tr class="sale-tagline"><td class="idx"></td><td class="idx"></td><td colspan="' + (visible.length + 1) + '">' +
-        '标签：' + (saleTagChips(r.tags, 'tag-red') || '<span class="mini muted">无</span>') +
-        ' <span class="mini muted">· ' + (r.tracking_number ? '物流单号 ' + esc(r.tracking_number) : '未填物流单号') + '</span>' +
+        tagPart +
+        '<span class="mini muted">' + (ilt.length ? '· ' : '') + (r.tracking_number ? '物流单号 ' + esc(r.tracking_number) : '未填物流单号') + '</span>' +
+        (r.ship_date ? ' <span class="mini muted">· 发货时间 ' + esc(String(r.ship_date).slice(0, 10)) + '</span>' : '') +
+        warn +
         (r.remark ? ' <span class="mini muted">· 备注 ' + esc(r.remark) + '</span>' : '') + '</td></tr>';
     });
     return '<div class="table-wrap"><table class="table sale-item-table"><thead><tr>' + ths + '</tr></thead><tbody>' + rows + '</tbody></table></div>';

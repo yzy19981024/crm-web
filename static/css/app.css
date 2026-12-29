@@ -522,5 +522,7 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}
 .sale-tagline td{background:#fbfcfe;border-bottom:1px solid #e8eef7;font-size:11px;color:#8a94a6;padding-top:4px!important;padding-bottom:6px!important}
 .sale-tagline .tag-chip{font-size:10.5px;padding:1px 8px}
 .tag-chip.tag-red{background:#fdeceb;border-color:#f6c9c6;color:#d93025;font-weight:700}
+.sale-warn{color:#d93025!important;font-weight:700}
+.sale-tagline .sale-warn{background:#fdeceb;border-radius:6px;padding:0 5px}
 .sale-cust-row .tag-chip.tag-red{margin-left:2px}
 .sale-order-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px}
