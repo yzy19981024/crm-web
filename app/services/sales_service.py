@@ -119,26 +119,40 @@ def _r2(v):
     return None if v is None else round(v + 1e-9, 2)
 
 
-def compute(row):
-    """就地补全派生字段，并标记必填缺失 / 收款金额不一致。"""
+def compute(row, provided=()):
+    """就地补全派生字段，并标记必填缺失 / 收款金额不一致。
+
+    provided: 本次请求显式给出的字段名集合。其中的派生字段（采购价/销售单价/销售金额/
+    利润/应发提成/剩余应发/总提成）按给定值保留、不覆盖——用于支持「右侧自动计算可编辑，
+    改完反向推算源字段」；未给出的派生字段按公式重算。读取（序列化）时传入全部派生字段，
+    即按库里存的值展示。
+    """
+    keep = set(provided or ())
+
+    def kept(key):
+        return key in keep and not _blank(row.get(key)) and _f(row.get(key)) is not None
+
     mp = _f(row.get("market_price"))
     qty = _f(row.get("quantity"))
     pd = _f(row.get("purchase_discount"))
     sd = _f(row.get("sale_discount"))
     paid = _f(row.get("commission_paid"))
 
-    pp = _r2(mp * pd) if mp is not None and pd is not None else None
-    sp = _r2(mp * sd) if mp is not None and sd is not None else None
-    sa = _r2(sp * qty) if sp is not None and qty is not None else None
-    profit = _r2(sa - pp * qty) if sa is not None and pp is not None and qty is not None else None
-    payable = _r2(profit * 0.1) if profit is not None else None
-    remaining = _r2(payable - (paid or 0)) if payable is not None else None
-    # 总提成默认 = 利润×0.2；也允许手工填写（需求二把它列为可手工填写字段）
-    total = _f(row.get("total_commission"))
-    if total is None and profit is not None:
-        total = _r2(profit * 0.2)
-    else:
-        total = _r2(total) if total is not None else None
+    pp = _r2(_f(row.get("purchase_price"))) if kept("purchase_price") else (
+        _r2(mp * pd) if mp is not None and pd is not None else None)
+    sp = _r2(_f(row.get("sale_price"))) if kept("sale_price") else (
+        _r2(mp * sd) if mp is not None and sd is not None else None)
+    sa = _r2(_f(row.get("sale_amount"))) if kept("sale_amount") else (
+        _r2(sp * qty) if sp is not None and qty is not None else None)
+    profit = _r2(_f(row.get("profit"))) if kept("profit") else (
+        _r2(sa - pp * qty) if sa is not None and pp is not None and qty is not None else None)
+    payable = _r2(_f(row.get("commission_payable"))) if kept("commission_payable") else (
+        _r2(profit * 0.1) if profit is not None else None)
+    remaining = _r2(_f(row.get("commission_remaining"))) if kept("commission_remaining") else (
+        _r2(payable - (paid or 0)) if payable is not None else None)
+    # 总提成：本次显式给出则用手工值，否则默认 = 利润×0.2
+    total = _r2(_f(row.get("total_commission"))) if kept("total_commission") else (
+        _r2(profit * 0.2) if profit is not None else None)
 
     row["purchase_price"] = pp
     row["sale_price"] = sp
@@ -169,7 +183,7 @@ def validate(data):
             errs.append(f"{DATE_LABEL[k]}格式应为 YYYY-MM-DD")
     for k in ("market_price", "quantity", "purchase_discount", "sale_discount",
               "receive_amount", "commission_paid", "high_invoice_amount",
-              "rebate_payable", "extra_freight"):
+              "rebate_payable", "extra_freight", "total_commission") + COMPUTED_FIELDS:
         v = data.get(k)
         if not _blank(v) and _f(v) is None:
             errs.append(f"{NUM_LABEL.get(k, k)}应为数字")
@@ -442,7 +456,9 @@ def parse_import(content: bytes, owner_user_id: int, customer_lookup):
             row["quantity"] = 1
         cleaned = clean(row)
         row.update(cleaned)
-        compute(row)
+        fill = [k for k in COMPUTED_FIELDS + ("total_commission",)
+                if not _blank(row.get(k)) and _f(row.get(k)) is not None]
+        compute(row, provided=fill)
         miss = row["missing_required"]
         if _blank(row.get("customer_id")):
             miss = list(miss) + [f"客户名称「{d.get('customer_name') or ''}」未找到对应客户"]

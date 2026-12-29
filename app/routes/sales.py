@@ -56,7 +56,25 @@ def _where(user, keyword="", receive="", ship="", invoice="", commission="", cmo
 
 def _serialize(row):
     d = dict(row)
-    return sv.compute(d)
+    # 读取时按库里存的值展示（派生字段不再覆盖，手工覆盖值也按存的显示）
+    return sv.compute(d, provided=list(sv.COMPUTED_FIELDS) + ["total_commission"])
+
+
+def _provided(data):
+    """本次请求显式给出的派生字段名（非空且可解析为数字）——保留其值，其余重算。"""
+    out = set()
+    for k in list(sv.COMPUTED_FIELDS) + ["total_commission"]:
+        if k in data and not sv._blank(data.get(k)) and sv._f(data.get(k)) is not None:
+            out.add(k)
+    return out
+
+
+def _merge_computed(data, target):
+    """把请求里显式给出的派生字段（采购价/利润/总提成等）写进待入库字典。"""
+    for k in sv.COMPUTED_FIELDS:
+        if k in data and not sv._blank(data.get(k)) and sv._f(data.get(k)) is not None:
+            target[k] = data.get(k)
+    return target
 
 
 def _list(conn, user, page=1, size=50, **kw):
@@ -146,10 +164,11 @@ def create_sale(payload: dict, user=Depends(get_current_user)):
         merged["customer_id"] = data["customer_id"]
         merged["customer_name"] = data["customer_name"]
         merged.setdefault("status", "正常")
+        _merge_computed(data, merged)
         errs = sv.validate(merged)
         if errs:
             raise HTTPException(status_code=400, detail="；".join(errs))
-        sv.compute(merged)
+        sv.compute(merged, provided=_provided(data))
         cols = [k for k in FIELDS if k in merged]
         vals = [user["user_id"]] + [merged.get(c) for c in cols]
         sql = f"INSERT INTO sales_details({','.join(['owner_user_id'] + cols)}) VALUES({','.join('?' for _ in vals)})"
@@ -167,13 +186,16 @@ def update_sale(sale_id: int, payload: dict, user=Depends(get_current_user)):
         data = dict(payload or {})
         if "customer_id" in data or "customer_name" in data:
             _resolve_customer(conn, user, data)
-        merged = dict(sv.clean({**old, **{k: v for k, v in data.items() if k in sv.EDITABLE_FIELDS}}))
+        editable = {k: v for k, v in data.items() if k in sv.EDITABLE_FIELDS}
+        merged = dict(old)
+        merged.update(sv.clean(editable))
+        _merge_computed(data, merged)
         merged["customer_id"] = data.get("customer_id") or old["customer_id"]
         merged["customer_name"] = data.get("customer_name") or old["customer_name"]
         errs = sv.validate(merged)
         if errs:
             raise HTTPException(status_code=400, detail="；".join(errs))
-        sv.compute(merged)
+        sv.compute(merged, provided=_provided(data))
         cols = [k for k in FIELDS if k in merged]
         conn.execute(
             "UPDATE sales_details SET " + ",".join(f"{c}=?" for c in cols) +

@@ -2027,6 +2027,7 @@
   var SALE_LABEL = {};
   SALE_COLS.forEach(function (c) { SALE_LABEL[c.key] = c.label; });
   var _saleCust = null;
+  var _saleCalcKeep = {};
   var _saleImportCheck = null;
 
   function defaultSaleCols() { var o = {}; SALE_COLS.forEach(function (c) { o[c.key] = true; }); return o; }
@@ -2070,7 +2071,8 @@
       var cval = saleNum(r[key]);
       var extra = '';
       if (key === 'sale_amount' && r.receive_mismatch) extra = ' <span class="sale-mismatch-tag" title="收款金额与销售金额不一致">!</span>';
-      return '<span class="sale-computed">' + cval + '</span>' + extra;
+      if (isScoped()) return '<span class="sale-computed">' + cval + '</span>' + extra;
+      return '<span class="sale-computed editable" title="点击修改（按输入反向推算）" onclick="App.editSaleField(' + r.sale_id + ',\'' + key + '\',this)">' + cval + '</span>' + extra;
     }
     var val = r[key];
     var txt;
@@ -2288,7 +2290,7 @@
     } else {
       inp = document.createElement('input'); inp.className = 'inline-input';
       if (SALE_DATE_FIELDS.indexOf(key) >= 0) inp.type = 'date';
-      else if (SALE_NUM_FIELDS.indexOf(key) >= 0) { inp.type = 'number'; inp.step = key === 'quantity' ? '1' : '0.01'; }
+      else if (SALE_NUM_FIELDS.indexOf(key) >= 0 || SALE_COMPUTED.indexOf(key) >= 0) { inp.type = 'number'; inp.step = key === 'quantity' ? '1' : '0.01'; }
       else inp.type = 'text';
       inp.value = (cur === null || cur === undefined) ? '' : cur;
     }
@@ -2308,8 +2310,36 @@
       else if (ev.key === 'Escape') { ev.preventDefault(); finish(true); }
     });
   }
+  var SALE_CALC_IDS = { purchase_price: 'salePP', sale_price: 'saleSP', sale_amount: 'saleSA', profit: 'saleProfit', commission_payable: 'salePayable', commission_remaining: 'saleRemain', total_commission: 'saleTotalComm' };
+  var SALE_CALC_KEYS = ['purchase_price', 'sale_price', 'sale_amount', 'profit', 'commission_payable', 'commission_remaining', 'total_commission'];
+  var SALE_SRC_IDS = { market_price: 'saleMarket', quantity: 'saleQty', purchase_discount: 'salePdisc', sale_discount: 'saleSdisc', commission_paid: 'saleCommPaid' };
+  function _saleR6(x) { return Math.round(x * 1e6) / 1e6; }
+  function saleReversePayload(r, key, raw) {
+    var num = function (v) { var x = parseFloat(v); return isNaN(x) ? null : x; };
+    var r2 = function (x) { return Math.round(x * 100) / 100; };
+    var mp = num(r.market_price), qty = num(r.quantity), pd = num(r.purchase_discount), paid = num(r.commission_paid) || 0;
+    if (qty === null) qty = 1;
+    var v = num(raw); if (v === null) return null;
+    var body = {}; body[key] = v;
+    var pp = (mp !== null && pd !== null) ? r2(mp * pd) : null;
+    var deriveSa = function (profit) { return r2(profit + (pp || 0) * qty); };
+    var setSd = function (sa) { if (mp !== null && mp > 0 && qty > 0) body.sale_discount = _saleR6(sa / (mp * qty)); };
+    if (key === 'purchase_price') { if (mp !== null && mp > 0) body.purchase_discount = _saleR6(v / mp); }
+    else if (key === 'sale_price') { if (mp !== null && mp > 0) body.sale_discount = _saleR6(v / mp); }
+    else if (key === 'sale_amount') { setSd(v); }
+    else if (key === 'profit') { var sa1 = deriveSa(v); body.sale_amount = sa1; setSd(sa1); }
+    else if (key === 'commission_payable') { var pr1 = v / 0.1; var sa2 = deriveSa(pr1); body.profit = r2(pr1); body.sale_amount = sa2; setSd(sa2); }
+    else if (key === 'commission_remaining') { var pay = v + paid; var pr2 = pay / 0.1; var sa3 = deriveSa(pr2); body.commission_payable = r2(pay); body.profit = r2(pr2); body.sale_amount = sa3; setSd(sa3); }
+    else if (key === 'total_commission') { var pr3 = v / 0.2; var sa4 = deriveSa(pr3); body.profit = r2(pr3); body.sale_amount = sa4; setSd(sa4); }
+    return body;
+  }
   async function saveSaleField(id, key, val) {
-    var body = {}; body[key] = val;
+    var body = {};
+    if (SALE_COMPUTED.indexOf(key) >= 0) {
+      var rec = (state.sales.items || []).filter(function (x) { return Number(x.sale_id) === Number(id); })[0];
+      body = (rec && saleReversePayload(rec, key, val)) || {};
+      if (!Object.keys(body).length) body[key] = val;
+    } else { body[key] = val; }
     try {
       await api('/api/sales/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       toast('已保存');
@@ -2339,7 +2369,7 @@
         ['正常', '退货'].map(function (x) { return '<option ' + ((value || '正常') === x ? 'selected' : '') + '>' + x + '</option>'; }).join('') + '</select></div>';
     }
     var type = kind === 'date' ? 'date' : (kind === 'number' ? 'number' : 'text');
-    var extra = kind === 'number' ? ' step="0.01"' : '';
+    var extra = kind === 'number' ? ' step="any"' : '';
     var v = (value === null || value === undefined) ? '' : value;
     return '<div class="' + cls + '"><label>' + label + req + '</label><input id="' + id + '" type="' + type + '"' + extra + ' value="' + esc(String(v)) + '"></div>';
   }
@@ -2378,7 +2408,6 @@
           saleFld('saleReceiveDate', '收款日期', 'date', String(v('receive_date')).slice(0, 10)) +
           saleFld('saleReceiveAmt', '收款金额', 'number', v('receive_amount')) +
           saleFld('saleCommPaid', '已发提成', 'number', v('commission_paid')) +
-          saleFld('saleTotalComm', '总提成（留空自动=利润×0.2）', 'number', v('total_commission')) +
           saleFld('saleCommMonth', '提成发放月份（如 2026-12）', 'text', v('commission_month')) +
           saleFld('saleHighInvoice', '高开票金额', 'number', v('high_invoice_amount')) +
           saleFld('saleRebate', '应返佣金额', 'number', v('rebate_payable')) +
@@ -2387,16 +2416,24 @@
           saleFld('saleFreight', '另支付运费', 'number', v('extra_freight')) +
           saleFld('saleEngineer', '关联工程师', 'text', v('engineer')) +
         '</div>' +
-        '<div id="saleCalc" class="sale-calc"></div>' +
+        saleCalcPanelHtml(it) +
       '</div>' +
       '<div class="modal-f"><button type="button" class="btn ghost" onclick="App.closeModal()">取消</button>' +
       '<button type="submit" class="btn">' + (it.sale_id ? '保存修改' : '创建明细') + '</button></div></form>';
     openModal(body);
-    ['saleMarket', 'saleQty', 'salePdisc', 'saleSdisc', 'saleReceiveAmt', 'saleCommPaid'].forEach(function (id) {
-      var el = $('#' + id); if (el) el.addEventListener('input', saleCalc);
+    _saleCalcKeep = {};
+    SALE_CALC_KEYS.forEach(function (k) { if (it && it[k] !== null && it[k] !== undefined && it[k] !== '') _saleCalcKeep[k] = true; });
+    Object.keys(SALE_SRC_IDS).forEach(function (k) {
+      var el = $('#' + SALE_SRC_IDS[k]);
+      if (el) el.addEventListener('input', function () { _saleCalcKeep = {}; _saleCalcForward(); });
     });
-    if (_saleCust) { $('#saleCustomerId').value = _saleCust.customer_id; $('#saleCustPicked').innerHTML = '已选：<b>' + esc(_saleCust.customer_name) + '</b>'; }
-    saleCalc();
+    var recvEl = $('#saleReceiveAmt'); if (recvEl) recvEl.addEventListener('input', function () { _saleCalcForward(_saleCalcKeep); });
+    if (_saleCust) {
+      $('#saleCustomerId').value = _saleCust.customer_id;
+      $('#saleCustPicked').innerHTML = '已选：<b>' + esc(_saleCust.customer_name) + '</b>';
+      var si = $('#saleCustSearch'); if (si) si.value = _saleCust.customer_name || '';
+    }
+    _saleCalcForward(_saleCalcKeep);
   }
   function saleNew() { openSaleModal(null); }
   function saleEdit(id) {
@@ -2422,28 +2459,91 @@
     var picked = $('#saleCustPicked');
     if (picked) picked.innerHTML = '已选：<b>' + esc(name) + '</b>' + (unit ? ' <span class="mini muted">' + esc(unit) + '</span>' : '');
     var list = $('#saleCustList'); if (list) list.classList.add('hidden');
-    var inp = $('#saleCustSearch'); if (inp) inp.value = '';
+    var inp = $('#saleCustSearch'); if (inp) inp.value = name || '';
   }
-  function saleCalc() {
-    var box = $('#saleCalc'); if (!box) return;
-    var g = function (id) { var e = $('#' + id); return e ? e.value : ''; };
-    var mp = parseFloat(g('saleMarket')), qty = parseFloat(g('saleQty')), pd = parseFloat(g('salePdisc')), sd = parseFloat(g('saleSdisc'));
-    var recv = parseFloat(g('saleReceiveAmt')), paid = parseFloat(g('saleCommPaid'));
-    if (isNaN(qty)) qty = 1;
+  function _salePanel(id) { var e = $('#' + id); if (!e) return null; var v = parseFloat(e.value); return isNaN(v) ? null : v; }
+  function _saleSet(id, v) { var e = $('#' + id); if (e) e.value = (v === null || v === undefined) ? '' : String(v); }
+  function saleCalcPanelHtml(it) {
+    var v = function (k) { var x = it ? it[k] : null; return (x === null || x === undefined) ? '' : x; };
+    var row = function (key, label) {
+      var id = SALE_CALC_IDS[key];
+      return '<div class="sale-calc-k"><label for="' + id + '">' + label + '</label><input id="' + id + '" type="number" step="any" value="' + esc(String(v(key))) + '" oninput="App.saleCalcInput(\'' + key + '\')"></div>';
+    };
+    return '<div id="saleCalc" class="sale-calc"><div class="sale-calc-h">自动计算（可编辑，修改任一项会反向推算）</div><div class="sale-calc-grid">' +
+      row('purchase_price', '采购价') + row('sale_price', '销售单价') + row('sale_amount', '销售金额') + row('profit', '利润') +
+      row('commission_payable', '应发提成（利润×0.1）') + row('commission_remaining', '剩余应发提成') + row('total_commission', '总提成（默认利润×0.2）') +
+      '</div><div id="saleCalcHint" class="mini" style="margin-top:6px"></div>' +
+      '<div class="mini muted" style="margin-top:4px">反推规则：采购价/销售单价/销售金额 → 回推折扣；利润 → 回推销售金额与折扣；应发提成/剩余应发/总提成 → 回推利润、销售金额与折扣；修改市场价/折扣/数量/已发提成则按公式重算。</div></div>';
+  }
+  function _saleCalcForward(keep, forceAll) {
+    keep = keep || {};
     var r2 = function (x) { return (x === null || x === undefined || isNaN(x)) ? null : Math.round(x * 100) / 100; };
-    var pp = (!isNaN(mp) && !isNaN(pd)) ? r2(mp * pd) : null;
-    var sp = (!isNaN(mp) && !isNaN(sd)) ? r2(mp * sd) : null;
-    var sa = (sp !== null && !isNaN(qty)) ? r2(sp * qty) : null;
-    var profit = (sa !== null && pp !== null) ? r2(sa - pp * qty) : null;
-    var payable = (profit !== null) ? r2(profit * 0.1) : null;
-    var remain = (payable !== null) ? r2(payable - (isNaN(paid) ? 0 : paid)) : null;
-    var total = (profit !== null) ? r2(profit * 0.2) : null;
-    var mismatch = (sa !== null && !isNaN(recv) && Math.abs(recv - sa) > 0.009);
-    var item = function (k, val, red) { return '<div class="sale-calc-k"><span>' + k + '</span><b class="' + (red ? 'sale-mismatch' : '') + '">' + (val === null ? '—' : saleNum(val)) + '</b></div>'; };
-    box.innerHTML = '<div class="sale-calc-h">自动计算</div><div class="sale-calc-grid">' +
-      item('采购价', pp) + item('销售单价', sp) + item('销售金额', sa) + item('利润', profit) +
-      item('应发提成（利润×0.1）', payable) + item('剩余应发提成', remain) + item('总提成（利润×0.2）', total) +
-      '</div>' + (mismatch ? '<div class="mini" style="color:#e5484d;margin-top:6px">⚠ 收款金额与销售金额不一致（销售金额 ' + saleNum(sa) + '）</div>' : '');
+    var mp = _salePanel('saleMarket'), qty = _salePanel('saleQty'), pd = _salePanel('salePdisc'), sd = _salePanel('saleSdisc');
+    var paid = _salePanel('saleCommPaid') || 0;
+    if (qty === null) qty = 1;
+    var cur = {};
+    SALE_CALC_KEYS.forEach(function (k) { cur[k] = _salePanel(SALE_CALC_IDS[k]); });
+    var pp = (keep.purchase_price && cur.purchase_price !== null) ? r2(cur.purchase_price)
+      : ((mp !== null && pd !== null) ? r2(mp * pd) : null);
+    var sp = (keep.sale_price && cur.sale_price !== null) ? r2(cur.sale_price)
+      : ((mp !== null && sd !== null) ? r2(mp * sd) : null);
+    var sa = (keep.sale_amount && cur.sale_amount !== null) ? r2(cur.sale_amount)
+      : (sp !== null ? r2(sp * qty) : null);
+    var profit = (keep.profit && cur.profit !== null) ? r2(cur.profit)
+      : ((sa !== null && pp !== null) ? r2(sa - pp * qty) : null);
+    var payable = (keep.commission_payable && cur.commission_payable !== null) ? r2(cur.commission_payable)
+      : (profit !== null ? r2(profit * 0.1) : null);
+    var remain = (keep.commission_remaining && cur.commission_remaining !== null) ? r2(cur.commission_remaining)
+      : (payable !== null ? r2(payable - paid) : null);
+    var total = (keep.total_commission && cur.total_commission !== null) ? r2(cur.total_commission)
+      : (profit !== null ? r2(profit * 0.2) : null);
+    var out = { purchase_price: pp, sale_price: sp, sale_amount: sa, profit: profit, commission_payable: payable, commission_remaining: remain, total_commission: total };
+    SALE_CALC_KEYS.forEach(function (k) {
+      var el = $('#' + SALE_CALC_IDS[k]);
+      if (!el || (el === document.activeElement && !forceAll)) return;
+      el.value = (out[k] === null) ? '' : String(out[k]);
+    });
+    var hint = $('#saleCalcHint'), recv = _salePanel('saleReceiveAmt');
+    if (hint) {
+      if (sa !== null && recv !== null && Math.abs(recv - sa) > 0.009) {
+        hint.innerHTML = '<span style="color:#e5484d">⚠ 收款金额（' + saleNum(recv) + '）与销售金额（' + saleNum(sa) + '）不一致</span>';
+      } else { hint.innerHTML = ''; }
+    }
+    return out;
+  }
+  function saleCalcInput(key) {
+    if (!SALE_CALC_IDS[key]) { _saleCalcKeep = {}; _saleCalcForward(null, true); return; }
+    var v = _salePanel(SALE_CALC_IDS[key]);
+    var keep = {}; keep[key] = true;
+    var r2 = function (x) { return Math.round(x * 100) / 100; };
+    var mp = _salePanel('saleMarket'), qty = _salePanel('saleQty'), pd = _salePanel('salePdisc'), sd = _salePanel('saleSdisc');
+    var paid = _salePanel('saleCommPaid') || 0;
+    if (qty === null) qty = 1;
+    var pp = (mp !== null && pd !== null) ? r2(mp * pd) : _salePanel(SALE_CALC_IDS.purchase_price);
+    var setSd = function (sa) { if (mp !== null && mp > 0 && qty > 0) _saleSet('saleSdisc', _saleR6(sa / (mp * qty))); };
+    if (v !== null) {
+      if (key === 'purchase_price') {
+        if (mp !== null && mp > 0) _saleSet('salePdisc', _saleR6(v / mp));
+      } else if (key === 'sale_price') {
+        if (mp !== null && mp > 0) _saleSet('saleSdisc', _saleR6(v / mp));
+      } else if (key === 'sale_amount') {
+        setSd(v);
+      } else if (key === 'profit') {
+        var sa1 = r2(v + (pp || 0) * qty); _saleSet('saleSA', sa1); setSd(sa1); keep.sale_amount = true;
+      } else if (key === 'commission_payable') {
+        var pr1 = v / 0.1, sa2 = r2(pr1 + (pp || 0) * qty);
+        _saleSet('saleProfit', r2(pr1)); _saleSet('saleSA', sa2); setSd(sa2); keep.profit = true; keep.sale_amount = true;
+      } else if (key === 'commission_remaining') {
+        var pay = v + paid, pr2 = pay / 0.1, sa3 = r2(pr2 + (pp || 0) * qty);
+        _saleSet('salePayable', r2(pay)); _saleSet('saleProfit', r2(pr2)); _saleSet('saleSA', sa3); setSd(sa3);
+        keep.commission_payable = true; keep.profit = true; keep.sale_amount = true;
+      } else if (key === 'total_commission') {
+        var pr3 = v / 0.2, sa4 = r2(pr3 + (pp || 0) * qty);
+        _saleSet('saleProfit', r2(pr3)); _saleSet('saleSA', sa4); setSd(sa4); keep.profit = true; keep.sale_amount = true;
+      }
+    }
+    _saleCalcKeep = keep;
+    _saleCalcForward(keep, v === null);
   }
   async function saveSale(e, id) {
     e.preventDefault();
@@ -2458,6 +2558,8 @@
       invoice_apply_date: g('saleInvApply'), invoice_date: g('saleInv'), receive_date: g('saleReceiveDate'),
       receive_amount: g('saleReceiveAmt'), commission_month: g('saleCommMonth'), commission_paid: g('saleCommPaid'),
       total_commission: g('saleTotalComm'),
+      purchase_price: g('salePP'), sale_price: g('saleSP'), sale_amount: g('saleSA'),
+      profit: g('saleProfit'), commission_payable: g('salePayable'), commission_remaining: g('saleRemain'),
       high_invoice_amount: g('saleHighInvoice'), rebate_payable: g('saleRebate'), rebate_apply_date: g('saleRebateApply'),
       rebate_form: g('saleRebateForm'), extra_freight: g('saleFreight'), engineer: g('saleEngineer')
     };
@@ -2583,7 +2685,7 @@
     todoCustSearch: todoCustSearch, todoPickCust: todoPickCust, todoClearCust: todoClearCust, saveTodo: saveTodo, gotoTodoCustomer: gotoTodoCustomer,
     saleNew: saleNew, saleEdit: saleEdit, saveSale: saveSale, saleDel: saleDel, saleApplyFilters: saleApplyFilters, saleResetFilters: saleResetFilters, saleGotoPage: saleGotoPage,
     saleToggleCols: saleToggleCols, saleSetCol: saleSetCol, saleResetCols: saleResetCols, saleSel: saleSel, saleSelAll: saleSelAll, saleSelClear: saleSelClear, saleExport: saleExport,
-    editSaleField: editSaleField, saveSaleField: saveSaleField, saleCustSearch: saleCustSearch, salePickCust: salePickCust, salePickCustomer: salePickCustomer, saleApplyCustomer: saleApplyCustomer, saleGotoCustomer: saleGotoCustomer,
+    editSaleField: editSaleField, saveSaleField: saveSaleField, saleCalcInput: saleCalcInput, saleCustSearch: saleCustSearch, salePickCust: salePickCust, salePickCustomer: salePickCustomer, saleApplyCustomer: saleApplyCustomer, saleGotoCustomer: saleGotoCustomer,
     saleImportOpen: saleImportOpen, saleImpPreview: saleImpPreview, saleImpDo: saleImpDo,
   };
 
