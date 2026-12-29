@@ -246,11 +246,25 @@ CREATE TABLE IF NOT EXISTS grade_changes (
 CREATE INDEX IF NOT EXISTS idx_gradechg_cust ON grade_changes(customer_id);
 CREATE INDEX IF NOT EXISTS idx_gradechg_time ON grade_changes(changed_at);
 
--- ---------- 销售明细 ----------
+-- ---------- 销售订单（销售明细按客户→订单→商品三层展示） ----------
+CREATE TABLE IF NOT EXISTS sales_orders (
+    order_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_user_id  INTEGER NOT NULL REFERENCES users(user_id),
+    customer_id    TEXT,
+    order_no       TEXT,
+    remark         TEXT,
+    created_at     TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    updated_at     TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_salesord_owner ON sales_orders(owner_user_id);
+CREATE INDEX IF NOT EXISTS idx_salesord_cust  ON sales_orders(customer_id);
+
+-- ---------- 销售明细（商品行，挂在订单下） ----------
 CREATE TABLE IF NOT EXISTS sales_details (
     sale_id            INTEGER PRIMARY KEY AUTOINCREMENT,
     owner_user_id      INTEGER NOT NULL REFERENCES users(user_id),
     import_batch_id    TEXT,
+    order_id           INTEGER,
     province           TEXT,
     customer_id        TEXT,
     customer_name      TEXT,
@@ -268,6 +282,7 @@ CREATE TABLE IF NOT EXISTS sales_details (
     sale_amount        REAL,
     lead_time          TEXT,
     ship_date          TEXT,
+    tracking_number    TEXT,
     invoice_apply_date TEXT,
     invoice_date       TEXT,
     receive_date       TEXT,

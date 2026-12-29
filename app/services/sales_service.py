@@ -31,7 +31,8 @@ REQUIRED_LABEL = {
 }
 
 TEXT_FIELDS = ("province", "customer_name", "status", "instrument_model", "product_no",
-               "product_name", "lead_time", "rebate_form", "engineer", "commission_month", "remark")
+               "product_name", "lead_time", "tracking_number", "rebate_form", "engineer",
+               "commission_month", "remark")
 NUM_FIELDS = ("market_price", "quantity", "purchase_discount", "sale_discount",
               "receive_amount", "commission_paid", "high_invoice_amount",
               "rebate_payable", "extra_freight", "total_commission")
@@ -71,6 +72,7 @@ COLUMNS = [
     {"key": "sale_amount", "label": "销售金额", "width": 96, "kind": "computed"},
     {"key": "lead_time", "label": "货期", "width": 66, "kind": "text"},
     {"key": "ship_date", "label": "发货时间", "width": 100, "kind": "date"},
+    {"key": "tracking_number", "label": "物流单号", "width": 130, "kind": "text"},
     {"key": "invoice_apply_date", "label": "申请开票日期", "width": 112, "kind": "date"},
     {"key": "invoice_date", "label": "开票日期", "width": 100, "kind": "date"},
     {"key": "receive_date", "label": "收款日期", "width": 100, "kind": "date"},
@@ -87,9 +89,70 @@ COLUMNS = [
     {"key": "rebate_form", "label": "返佣形式", "width": 90, "kind": "text"},
     {"key": "extra_freight", "label": "另支付运费", "width": 92, "kind": "num"},
     {"key": "engineer", "label": "关联工程师", "width": 98, "kind": "text"},
+    {"key": "remark", "label": "备注", "width": 160, "kind": "text"},
 ]
 COL_KEYS = [c["key"] for c in COLUMNS]
 LABEL2KEY = {c["label"]: c["key"] for c in COLUMNS}
+
+
+# ---------------- 订单 / 物流标签 ----------------
+ITEM_SHIPPED = "已发货"
+ITEM_UNSHIPPED = "未发货"
+ORDER_TAG_UNINVOICED = "未开票"
+ORDER_TAG_UNPAID = "未收款"
+ORDER_TAG_UNSHIPPED = "未发货"
+ORDER_TAG_PARTIAL = "有未发货"
+
+
+def item_tags(item):
+    """商品标签：按物流单号有无判断是否已发货。"""
+    return [ITEM_SHIPPED] if not _blank(item.get("tracking_number")) else [ITEM_UNSHIPPED]
+
+
+def order_tags(items):
+    """订单标签（由订单内全部商品汇总）。
+
+    - 未开票：存在未填开票日期的商品
+    - 未收款：存在未填收款日期且收款金额<=0 的商品
+    - 发货：全部商品未发货 → 未发货；部分已发 → 有未发货；全部已发 → 不显示标签
+    """
+    items = list(items or [])
+    tags = []
+    if any(_blank(i.get("invoice_date")) for i in items):
+        tags.append(ORDER_TAG_UNINVOICED)
+    if any(_blank(i.get("receive_date")) and (_f(i.get("receive_amount")) or 0) <= 0 for i in items):
+        tags.append(ORDER_TAG_UNPAID)
+    shipped = [not _blank(i.get("tracking_number")) for i in items]
+    if shipped:
+        if not any(shipped):
+            tags.append(ORDER_TAG_UNSHIPPED)
+        elif not all(shipped):
+            tags.append(ORDER_TAG_PARTIAL)
+    return tags
+
+
+def merge_tags(*groups):
+    """标签并集去重，保持稳定顺序（未开票/未收款/未发货/有未发货）。"""
+    out = []
+    for g in groups:
+        for t in g or []:
+            if t not in out:
+                out.append(t)
+    return out
+
+
+def next_order_no(conn, owner_user_id):
+    """生成订单号：SO+YYYYMMDD+-+3 位当天流水（按账号、按天）。"""
+    prefix = f"SO{date.today():%Y%m%d}-"
+    mx = 0
+    for r in conn.execute(
+            "SELECT order_no FROM sales_orders WHERE owner_user_id=? AND order_no LIKE ?",
+            (owner_user_id, prefix + "%")).fetchall():
+        try:
+            mx = max(mx, int(str(r[0]).rsplit("-", 1)[1]))
+        except (ValueError, IndexError):
+            pass
+    return f"{prefix}{mx + 1:03d}"
 
 
 def _f(v):
@@ -265,21 +328,21 @@ def _autosize(ws, min_w=8, max_w=30):
 
 
 def export_rows(rows, seq_start=1):
-    """生成销售明细 xlsx（包含序号列；计算列按库里存的值输出）。"""
+    """生成销售明细 xlsx（序号 + 订单号 + 列；计算列按库里存的值输出）。"""
     wb = Workbook()
     ws = wb.active
     ws.title = "销售明细"
-    labels = ["序号"] + [c["label"] for c in COLUMNS]
+    labels = ["序号", "订单号"] + [c["label"] for c in COLUMNS]
     _write_header(ws, labels)
     for i, r in enumerate(rows):
-        vals = [seq_start + i]
+        vals = [seq_start + i, r.get("order_no") or ""]
         for c in COLUMNS:
             v = r.get(c["key"])
             if c["kind"] == "num" or c["kind"] == "computed":
                 v = "" if v is None else v
             vals.append("" if v is None else v)
         ws.append(vals)
-        for ci, c in enumerate(COLUMNS, start=2):
+        for ci, c in enumerate(COLUMNS, start=3):
             cell = ws.cell(row=ws.max_row, column=ci)
             cell.font = _TEXT_FONT
             if c["kind"] == "computed":
@@ -288,9 +351,9 @@ def export_rows(rows, seq_start=1):
                 cell.number_format = "0.00"
     ws.freeze_panes = "A2"
     _autosize(ws)
-    ws.column_dimensions["B"].width = 22
-    ws.column_dimensions["C"].width = 26
-    ws.column_dimensions["H"].width = 16
+    ws.column_dimensions["B"].width = 20
+    ws.column_dimensions["C"].width = 12
+    ws.column_dimensions["D"].width = 26
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -301,33 +364,35 @@ def template_bytes():
     wb = Workbook()
     ws = wb.active
     ws.title = "销售明细"
-    labels = ["序号"] + [c["label"] for c in COLUMNS]
+    labels = ["序号", "订单号"] + [c["label"] for c in COLUMNS]
     _write_header(ws, labels)
     example = {
+        "order_no": "SO20261201-001",
         "province": "河北省", "customer_name": "示例客户（导入前请替换）", "status": "正常",
         "instrument_model": "ICE3500", "contract_date": "2026-12-01",
         "product_no": "842312051511", "product_name": "进样泵管", "market_price": 460,
         "quantity": 2, "purchase_discount": 0.52, "sale_discount": 0.62,
-        "lead_time": "现货", "ship_date": "2026-12-02", "invoice_apply_date": "2026-12-03",
+        "lead_time": "现货", "ship_date": "2026-12-02", "tracking_number": "SF1234567890",
+        "invoice_apply_date": "2026-12-03",
         "invoice_date": "2026-12-05", "receive_date": "2026-12-10", "receive_amount": 570.4,
         "commission_month": "2026-12", "commission_paid": 0, "high_invoice_amount": 0,
         "rebate_payable": 0, "rebate_apply_date": "", "rebate_form": "", "extra_freight": 0,
-        "engineer": "张三",
+        "engineer": "张三", "remark": "示例备注",
     }
     compute(example)
-    vals = [""]
+    vals = ["", example.get("order_no") or ""]
     for c in COLUMNS:
         v = example.get(c["key"])
         vals.append("" if v is None else v)
     ws.append(vals)
-    for ci, c in enumerate(COLUMNS, start=2):
+    for ci, c in enumerate(COLUMNS, start=3):
         cell = ws.cell(row=2, column=ci)
         cell.font = Font(size=10, italic=True, color="8994A8")
         if c["kind"] == "computed":
             cell.fill = _COMPUTED_FILL
     ws.freeze_panes = "A2"
     _autosize(ws)
-    ws.column_dimensions["C"].width = 26
+    ws.column_dimensions["D"].width = 26
 
     gd = wb.create_sheet("填写说明")
     gd.append(["列名", "说明"])
@@ -336,6 +401,7 @@ def template_bytes():
         cell.font = _HEADER_FONT
     notes = [
         ("序号", "仅用于显示/导出，导入时忽略"),
+        ("订单号", "同一客户下相同订单号的商品会归入同一订单；留空时按「客户 + 客户合同日期」自动归组"),
         ("客户名称", "必填。必须与「客户管理」中已有客户名称一致，导入时按名称自动关联"),
         ("状态", "正常 / 退货，留空按「正常」"),
         ("客户合同日期", "必填，格式 YYYY-MM-DD 或 YYYY/MM/DD"),
@@ -346,10 +412,12 @@ def template_bytes():
         ("采购折扣 / 销售折扣", "必填，小数格式：0.52 表示 52 折"),
         ("采购价", "自动计算 = 市场价 × 采购折扣，导入时忽略填写值"),
         ("销售单价 / 销售金额 / 利润 / 应发提成 / 剩余应发提成 / 总提成", "自动计算，导入时忽略填写值"),
+        ("物流单号", "填写即为「已发货」，留空为「未发货」；订单标签据此汇总（未发货 / 有未发货）"),
         ("提成发放月份", "如 2026-12"),
         ("已发提成", "数字，用于计算剩余应发提成"),
         ("日期类字段", "发货时间/申请开票日期/开票日期/收款日期/返佣申请日期，格式 YYYY-MM-DD"),
         ("另支付运费 / 高开票金额 / 应返佣", "数字"),
+        ("备注", "商品/订单备注，自由填写"),
     ]
     for a, b in notes:
         gd.append([a, b])
@@ -385,6 +453,10 @@ ALIASES = {
     "应返佣": "rebate_payable", "应返佣金额": "rebate_payable",
     "返佣申请日期": "rebate_apply_date", "返佣形式": "rebate_form",
     "另支付运费": "extra_freight", "关联工程师": "engineer", "工程师": "engineer",
+    "物流单号": "tracking_number", "快递单号": "tracking_number", "运单号": "tracking_number",
+    "物流编号": "tracking_number",
+    "订单号": "order_no", "订单编号": "order_no", "订单": "order_no",
+    "备注": "remark", "订单备注": "remark",
 }
 
 

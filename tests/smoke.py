@@ -6,7 +6,7 @@
 
 覆盖：登录、工作台、客户 CRUD、沟通轮次、标签（2026-12-24 500 回归）、待办、
 报表/今日联系客户、推荐、版本签名、导出、导入模板、管理员、只读数据范围、
-销售数据隔离（他人客户 404、管理员接口 403）。
+销售数据隔离（他人客户 404、管理员接口 403）、销售明细订单/商品三层与标签。
 测试数据在 finally 中自动清理；不改动已有客户与推荐规则。
 """
 import http.cookiejar
@@ -30,6 +30,7 @@ CREATED_CUSTOMERS = []
 CREATED_TODOS = []
 CREATED_TAGS = []
 CREATED_SALES = []
+CREATED_ORDERS = []
 
 
 def opener():
@@ -49,7 +50,8 @@ def call(op, path, method="GET", data=None, expect=200, raw=False):
         code, payload = resp.status, resp.read()
     except urllib.error.HTTPError as exc:
         code, payload = exc.code, exc.read()
-    if code != expect:
+    exps = expect if isinstance(expect, (tuple, list)) else (expect,)
+    if expect is not None and code not in exps:
         FAIL.append(f"{method} {path} -> {code}（期望 {expect}）{payload[:200]!r}")
     if raw:
         return code, payload
@@ -70,9 +72,14 @@ def q(s):
 
 
 def cleanup():
+    for oid in CREATED_ORDERS:
+        try:
+            call(ADMIN, "/api/sales/orders/%d" % oid, "DELETE", expect=(200, 404))
+        except Exception:
+            pass
     for sid in CREATED_SALES:
         try:
-            call(ADMIN, "/api/sales/%d" % sid, "DELETE")
+            call(ADMIN, "/api/sales/%d" % sid, "DELETE", expect=(200, 404))
         except Exception:
             pass
     for cid in CREATED_CUSTOMERS:
@@ -248,6 +255,46 @@ try:
     check(c == 200 and d[:2] == b"PK", "销售明细导出 xlsx")
     c, d = call(ADMIN, "/api/sales/template", raw=True)
     check(c == 200 and d[:2] == b"PK", "销售明细模板 xlsx")
+
+    print("== 管理员：销售明细 客户→订单→商品 ==")
+    c, d = call(ADMIN, "/api/sales/orders", "POST",
+                {"customer_id": cid, "order_no": "冒烟-SO-1", "remark": "冒烟订单备注"})
+    order_id = ((d or {}).get("item") or {}).get("order_id") if c == 200 else None
+    if order_id:
+        CREATED_ORDERS.append(order_id)
+    check(bool(order_id), f"新建销售订单 #{order_id}")
+    item_ids = []
+    for pno, track in (("冒烟-S-2", "SF123456"), ("冒烟-S-3", "")):
+        c, d = call(ADMIN, "/api/sales", "POST",
+                    {"order_id": order_id, "product_no": pno, "product_name": "冒烟商品",
+                     "contract_date": "2026-12-29", "market_price": 100, "quantity": 1,
+                     "purchase_discount": 0.5, "sale_discount": 0.6, "tracking_number": track})
+        if c == 200:
+            item_ids.append(d["item"]["sale_id"])
+            CREATED_SALES.append(d["item"]["sale_id"])
+    check(len(item_ids) == 2, f"订单内新增 2 件商品 {item_ids}")
+    c, d = call(ADMIN, "/api/sales/grouped?keyword=" + q("冒烟-SO-1"))
+    grp = ((d or {}).get("items") or [{}])[0] if c == 200 else {}
+    od = (grp.get("orders") or [{}])[0] if grp else {}
+    check(c == 200 and grp.get("customer_id") == cid and od.get("order_id") == order_id,
+          "三层分组：客户→订单")
+    check(od.get("item_count") == 2, f"订单商品数={od.get('item_count')}")
+    check(od.get("tags") == ["未开票", "未收款", "有未发货"], f"订单标签={od.get('tags')}")
+    tags_by_no = {i.get("product_no"): i.get("tags") for i in (od.get("items") or [])}
+    check(tags_by_no.get("冒烟-S-2") == ["已发货"] and tags_by_no.get("冒烟-S-3") == ["未发货"],
+          f"商品标签={tags_by_no}")
+    check("有未发货" in (grp.get("tags") or []), f"客户层透传标签={grp.get('tags')}")
+    c, d = call(ADMIN, "/api/sales/orders/%d" % order_id, "PUT", {"remark": "冒烟改后备注"})
+    check(c == 200 and (d.get("item") or {}).get("remark") == "冒烟改后备注", "订单备注可修改")
+    c, d = call(ADMIN, "/api/sales?keyword=" + q("冒烟-S-3"))
+    it3 = ((d or {}).get("items") or [{}])[0] if c == 200 else {}
+    check(c == 200 and not it3.get("tracking_number"), "物流单号为空 → 商品标签未发货")
+    c, d = call(ADMIN, "/api/sales/orders/%d" % order_id, "DELETE")
+    check(c == 200 and (d or {}).get("deleted_items") == 2, "删除订单级联删除商品")
+    c, d = call(ADMIN, "/api/sales/grouped?keyword=" + q("冒烟-SO-1"))
+    check(c == 200 and d.get("total") == 0, "删除订单后三层列表为空")
+    c, d = call(ADMIN, "/api/sales?keyword=" + q("冒烟-S-2"))
+    check(c == 200 and d.get("total") == 0, "订单删除后商品不可见")
 
     print("== 管理员：导出 / 模板 / 管理 ==")
     c, d = call(ADMIN, "/api/export?scope=all", raw=True)

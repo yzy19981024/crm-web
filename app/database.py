@@ -45,6 +45,27 @@ def init_db():
         ccols = [r[1] for r in conn.execute("PRAGMA table_info(customers)")]
         if "other_info" not in ccols:
             conn.execute("ALTER TABLE customers ADD COLUMN other_info TEXT")
+        # 销售明细新增：订单归属 + 物流单号；老数据按「账号+客户」自动补建订单，避免明细无订单可用
+        scols = [r[1] for r in conn.execute("PRAGMA table_info(sales_details)")]
+        if "order_id" not in scols:
+            conn.execute("ALTER TABLE sales_details ADD COLUMN order_id INTEGER")
+        if "tracking_number" not in scols:
+            conn.execute("ALTER TABLE sales_details ADD COLUMN tracking_number TEXT")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_sales_order ON sales_details(order_id)")
+        orphans = conn.execute(
+            """SELECT owner_user_id, customer_id, customer_name FROM sales_details
+               WHERE order_id IS NULL
+               GROUP BY owner_user_id, customer_id, customer_name""").fetchall()
+        if orphans:
+            from app.services.sales_service import next_order_no
+            for r in orphans:
+                cur = conn.execute(
+                    "INSERT INTO sales_orders(owner_user_id,customer_id,order_no) VALUES(?,?,?)",
+                    (r["owner_user_id"], r["customer_id"], next_order_no(conn, r["owner_user_id"])))
+                conn.execute(
+                    """UPDATE sales_details SET order_id=?
+                       WHERE order_id IS NULL AND owner_user_id=? AND COALESCE(customer_id,'')=COALESCE(?,'')""",
+                    (cur.lastrowid, r["owner_user_id"], r["customer_id"]))
         if conn.execute("SELECT COUNT(*) FROM tags").fetchone()[0] == 0:
             for i, nm in enumerate(DEFAULT_TAGS, start=1):
                 conn.execute("INSERT OR IGNORE INTO tags(name,sort_order) VALUES(?,?)", (nm, i))

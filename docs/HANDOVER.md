@@ -30,7 +30,7 @@
 | 销售明细 | 0（新模块，等待用户录入/导入） |
 | DB 大小 | 约 6.3 MB |
 | 附件 | 0 |
-| 静态资源版本 | 模板中 `?v=2026122913`（改动前端必须 bump） |
+| 静态资源版本 | 模板中 `?v=2026122914`（改动前端必须 bump） |
 
 生产账号（密码请在「管理员中心 → 用户管理」查看/重置，**不要在仓库或聊天里记录真实密码**）：
 
@@ -135,7 +135,7 @@ crm_app/
 | 工作台 | `GET /dashboard` `GET /version` | 汇总卡 + 数据签名 |
 | 推荐 | `GET /recommend` `GET/PUT/DELETE /settings/recommend` `GET /export-recommend` | PUT 保存本账号规则并重算名单；DELETE 恢复默认 |
 | 待办 | `GET/POST /todos` `PUT/DELETE /todos/{id}` `POST /todos/bulk` `GET /todos/export` | 列表返回 `due_count/overdue_count`，每条含 `due_state` |
-| 销售明细 | `GET/POST /sales` `GET /sales/meta` `PUT/DELETE /sales/{id}` `GET /sales/template` `GET /sales/export` `POST /sales/import/preview` `POST /sales/import` | 按账号隔离；导出勾选优先、否则按筛选 |
+| 销售明细 | `GET /sales`（扁平）`GET /sales/grouped`（客户→订单→商品+标签）`POST /sales` `GET /sales/meta` `PUT/DELETE /sales/{id}` `POST /sales/orders` `PUT/DELETE /sales/orders/{id}` `GET /sales/template` `GET /sales/export` `POST /sales/import/preview` `POST /sales/import` | 按账号隔离；导出勾选优先、否则按筛选；订单删除级联商品；导入同「订单号」合并到同一订单 |
 | 报表 | `GET /reports` `GET /reports/contacted-today` | 含今日/本月联系客户清单 |
 | 导入 | `GET /template?mode=two_sheet\|wide` `POST /import/preview` `POST /import` `GET /batches` `DELETE /batches/{id}` | 预览检查 + 字段映射 + 批次删除需密码+二次确认 |
 | 导出 | `GET /export` `GET /export-communications` `GET /export-standard` `GET /customers/{id}/communications/export` | 见 §8.4 |
@@ -179,7 +179,7 @@ crm_app/
 | 今日/本月联系客户 | 统计报表 + 今日页 | `yyyy-MM-dd客户沟通记录（n）.xlsx`（n 由 `export_counters` 递增） |
 | 推荐名单 | 每日推荐 | 当日推荐客户清单 |
 | 待办 | 待办页 | `待办清单_yyyy-MM-dd.xlsx`（支持当前筛选/搜索/多选） |
-| 销售明细 | 销售明细页 | `销售明细_yyyy-MM-dd.xlsx`（勾选优先，否则按筛选；计算列灰底） |
+| 销售明细 | 销售明细页 | `销售明细_yyyy-MM-dd.xlsx`（勾选优先，否则按筛选；计算列灰底；含订单号/物流单号/备注列） |
 
 ### 8.5 每日推荐
 - 规则字段：距最后沟通 ≥N 天、包含分级、每日上限、排除无电话、包含从未联系、排序策略。
@@ -192,6 +192,12 @@ crm_app/
 - 待办内容冗余客户名/单位/电话，客户被改名/删除后待办仍可读。
 
 ### 8.7 销售明细
+- **三层结构**：客户 → 订单（`sales_orders`）→ 商品（`sales_details`）。首层按客户聚合展示（订单数/商品数/销售金额合计/最近合同日期），点客户展开订单、点订单定位商品；客户名可跳客户详情。新建商品时若只传 `order_id`，后端自动取该订单的客户（不再要求前端重复传客户）。
+- **标签规则**（`sales_service.item_tags/order_tags/merge_tags`）：
+  - 商品：`tracking_number` 非空 → 「已发货」，否则「未发货」。
+  - 订单：明细未开票 → 「未开票」；未收款 → 「未收款」；全部未发 → 「未发货」；部分已发 → 「有未发货」。
+  - 客户：合并其订单标签（**红色** `tag-chip tag-red` 显示在第一层客户行），进页面即可看到哪个客户有未发货/未收款/未开票，逐层点开定位到具体订单与商品。
+- **订单维护**：`POST /api/sales/orders` 新建（可手工填订单号，同客户下重复会 400）、`PUT` 改订单号/备注、`DELETE` 级联删除商品；商品被删空时同事务自动删除空订单（`delete_sale`）。
 - 计算口径（`app/services/sales_service.py::compute`）：采购价=市场价×采购折扣、销售单价=市场价×销售折扣、销售金额=销售单价×数量、利润=销售金额-采购价×数量、应发提成=利润×0.1、剩余应发提成=应发提成-已发提成、总提成默认=利润×0.2。
 - 总提成允许手工填写（需求清单把它列为手工字段）：**填了就用填的值，留空/清空则按利润×0.2 自动计算**。
 - **自动计算可编辑 + 反向推算**（前端 `saleCalcPanelHtml/_saleCalcForward/saleCalcInput`，后端 `compute(row, provided=())`）：
@@ -343,6 +349,7 @@ PYTHON=<python> tools/check_all.sh # 指定解释器（本机默认 python3 可�
 
 | 日期 | 提交 | 内容 |
 |---|---|---|
+| 2026-12-29 | 见 `git log` | 销售明细三层改造：新增 `sales_orders` 订单层与 `sales_details.order_id`，商品新增物流单号/备注，商品「已发货/未发货」与订单「未开票/未收款/未发货/有未发货」标签并透传到客户层红色显示；新增 `GET /api/sales/grouped` 与订单 CRUD；导入按「订单号」合并同一订单 |
 | 2026-12-25 | 见 `git log` | 待办新增 `todo_title`（客户名称下方显示，导出含「待办标题」列，编辑弹窗可填）；列表默认按 `due_date` 升序（逾期/即将到期在前，时间越远越靠后，不再按状态分组） |
 | 2026-12-25 | 见 `git log` | 按需求变更取消订单跟进模块；历史数据合并进待办（`tools/merge_orders_into_todos.py`） |
 | 2026-12-24 | `eedf5ec` | 推荐规则按账号独立 + 恢复默认；待办到期提醒/侧栏红点 |
